@@ -24,16 +24,18 @@ parallel batches cannot pick the same PR. A failing PR is reported and the batch
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 BOT_FALLBACK = "os-autoinst-review"
 DEFAULT_ROOTS = (Path.home() / "local" / "os-autoinst",)
@@ -722,6 +724,36 @@ def review_skipped(output: str) -> bool:
     return SKIP_MARKER in output
 
 
+def run_session(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    stdout: TextIO,
+    timeout: float,
+) -> tuple[int, bool]:
+    """Run one session in its own process group and kill that group when it overruns.
+
+    A descendant that calls ``setsid()`` leaves the group, so only a cgroup or pid namespace reaches it.
+    """
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=stdout,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        return proc.wait(timeout=timeout), False
+    except subprocess.TimeoutExpired:
+        # The group can empty itself between the timeout and the kill.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        return proc.returncode, True
+
+
 def run_review(
     cand: Candidate,
     checkout: Path,
@@ -751,24 +783,19 @@ def run_review(
     )
     timed_out = False
     with log.open("w", encoding="utf-8") as handle:
-        try:
-            res = subprocess.run(
-                cmd,
-                cwd=checkout,
-                env=runner_env(dry_run=dry_run, out_dir=log_dir, report=log_dir / f"{cand.slug}.report.md"),
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                check=False,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            timed_out = True
+        returncode, timed_out = run_session(
+            cmd,
+            cwd=checkout,
+            env=runner_env(dry_run=dry_run, out_dir=log_dir, report=log_dir / f"{cand.slug}.report.md"),
+            stdout=handle,
+            timeout=timeout,
+        )
     if timed_out:
         with log.open("a", encoding="utf-8") as handle:
             handle.write(f"\n--- REVIEW FAILED (timeout after {timeout:.0f}s) ---\n")
         return ReviewOutcome(ok=False, skipped=False, log=log)
     output = log.read_text(encoding="utf-8", errors="replace")
-    return ReviewOutcome(ok=review_succeeded(res.returncode, output), skipped=review_skipped(output), log=log)
+    return ReviewOutcome(ok=review_succeeded(returncode, output), skipped=review_skipped(output), log=log)
 
 
 def pause(seconds: float) -> None:

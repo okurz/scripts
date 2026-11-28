@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -292,7 +294,9 @@ def make_outcome(sut, *, ok: bool, skipped: bool = False, log: str = "/log/1"):
 
 def write_log(handle: Any, text: str) -> MagicMock:
     handle.write(text)
-    return MagicMock(returncode=0)
+    proc = MagicMock(returncode=0)
+    proc.wait.return_value = 0
+    return proc
 
 
 def test_pr_state_marks_head_review(sut, mocker):
@@ -664,9 +668,18 @@ def test_review_command_opencode_resolves_relative_checkout_for_dir(sut, tmp_pat
     assert cmd[cmd.index("--dir") + 1] == str(tmp_path / "rel")
 
 
+def fake_session(mocker, sut, *, returncode=0, pid=4242):
+    """Patch Popen with a fake session that exits with returncode; returns the Popen mock."""
+    popen = mocker.patch.object(sut.subprocess, "Popen")
+    popen.return_value.pid = pid
+    popen.return_value.returncode = returncode
+    popen.return_value.wait.return_value = returncode
+    return popen
+
+
 def test_run_review_writes_log_and_detects_block(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
-    mocker.patch.object(sut.subprocess, "run", return_value=MagicMock(returncode=0))
+    fake_session(mocker, sut)
     log = tmp_path / "logs"
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=log, timeout=5)
     assert outcome == sut.ReviewOutcome(ok=True, skipped=False, log=log / "os-autoinst-openQA-1.log")
@@ -677,7 +690,7 @@ def test_run_review_reports_a_skipped_session(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
     mocker.patch.object(
         sut.subprocess,
-        "run",
+        "Popen",
         side_effect=lambda _cmd, **kw: write_log(kw["stdout"], "--- REVIEW SKIPPED (github o/r#1, nothing new) ---\n"),
     )
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
@@ -687,7 +700,7 @@ def test_run_review_reports_a_skipped_session(sut, tmp_path, mocker):
 
 def test_run_review_dispatches_to_the_selected_runner(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
-    proc = mocker.patch.object(sut.subprocess, "run", return_value=MagicMock(returncode=0))
+    proc = fake_session(mocker, sut)
     sut.run_review(
         make_candidate(sut),
         tmp_path,
@@ -704,13 +717,53 @@ def test_run_review_dispatches_to_the_selected_runner(sut, tmp_path, mocker):
     assert proc.call_args.kwargs["cwd"] == tmp_path
 
 
-def test_run_review_kills_and_records_a_timeout(sut, tmp_path, mocker):
+def test_run_review_kills_the_group_and_records_a_timeout(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
-    mocker.patch.object(sut.subprocess, "run", side_effect=subprocess.TimeoutExpired(["pi"], 5))
+    killpg = mocker.patch.object(sut.os, "killpg")
+    popen = fake_session(mocker, sut, pid=4242)
+    popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
+    popen.return_value.returncode = -sut.signal.SIGKILL
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
+    assert killpg.call_args.args == (4242, sut.signal.SIGKILL)
     assert outcome.ok is False
     assert outcome.skipped is False
     assert "REVIEW FAILED (timeout after 5s)" in outcome.log.read_text()
+
+
+def test_run_review_records_the_timeout_when_the_group_is_already_gone(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "fetch_pr_head")
+    mocker.patch.object(sut.os, "killpg", side_effect=ProcessLookupError)
+    popen = fake_session(mocker, sut)
+    popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
+    outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
+    assert outcome.ok is False
+    assert "REVIEW FAILED (timeout after 5s)" in outcome.log.read_text()
+
+
+def test_run_session_kills_a_backgrounded_child_of_the_group(sut, tmp_path):
+    pidfile = tmp_path / "child.pid"
+    log = tmp_path / "session.log"
+    with log.open("w", encoding="utf-8") as handle:
+        returncode, timed_out = sut.run_session(
+            ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"],
+            cwd=tmp_path,
+            env={},
+            stdout=handle,
+            timeout=0.5,
+        )
+    assert timed_out is True
+    assert returncode == -sut.signal.SIGKILL
+    child = int(pidfile.read_text())
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        msg = f"child {child} survived the timeout"
+        raise AssertionError(msg)
 
 
 def test_parse_args_defaults(sut):
@@ -923,7 +976,7 @@ def test_runner_env_keeps_the_write_gate_closed_for_dry_runs(sut, monkeypatch, t
 
 def test_run_review_passes_post_env_only_for_live_runs(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
-    proc = mocker.patch.object(sut.subprocess, "run", return_value=MagicMock(returncode=0))
+    proc = fake_session(mocker, sut)
     sut.run_review(make_candidate(sut), tmp_path, dry_run=True, log_dir=tmp_path, timeout=5)
     assert "REVIEW_BOT_POST" not in proc.call_args.kwargs["env"]
     sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
@@ -1248,7 +1301,7 @@ def test_runner_env_keeps_the_shell_and_model_settings(sut, monkeypatch, tmp_pat
 
 def test_run_review_points_the_report_at_the_log_dir(sut, tmp_path, mocker):
     mocker.patch.object(sut, "fetch_pr_head")
-    proc = mocker.patch.object(sut.subprocess, "run", return_value=MagicMock(returncode=0))
+    proc = fake_session(mocker, sut)
     cand = make_candidate(sut)
     sut.run_review(cand, tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
     assert proc.call_args.kwargs["env"]["REVIEW_BOT_REPORT"] == str(tmp_path / f"{cand.slug}.report.md")
