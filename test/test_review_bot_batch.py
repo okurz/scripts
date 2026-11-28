@@ -1217,6 +1217,269 @@ def test_runner_env_carries_the_worktree_only_when_given(sut, tmp_path):
     assert env["REVIEW_BOT_WORKTREE"] == str(tmp_path / "wt")
 
 
+def handover_fixture(directory, *, event="APPROVE", body="", inline=None, replies=None):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "gate.json").write_text(json.dumps({"event": event, "body": body}), encoding="utf-8")
+    (directory / "inline.json").write_text(json.dumps(inline or []), encoding="utf-8")
+    (directory / "replies.json").write_text(json.dumps(replies or []), encoding="utf-8")
+    return directory
+
+
+def test_read_handover_loads_the_verdict_body_and_comments(sut, tmp_path):
+    handover_fixture(
+        tmp_path,
+        body="A finding.",
+        inline=[{"path": "t/01.t", "line": 3, "body": "inline"}],
+        replies=[{"id": 7, "body": "reply"}],
+    )
+    handover = sut.read_handover(make_candidate(sut), tmp_path)
+    assert handover.event == "APPROVE"
+    assert handover.body == "A finding."
+    assert handover.inline == ({"path": "t/01.t", "line": 3, "body": "inline"},)
+    assert handover.replies == ({"id": 7, "body": "reply"},)
+
+
+def test_read_handover_tolerates_missing_comment_files(sut, tmp_path):
+    (tmp_path / "gate.json").write_text(json.dumps({"event": "COMMENT"}), encoding="utf-8")
+    handover = sut.read_handover(make_candidate(sut), tmp_path)
+    assert handover.inline == ()
+    assert not handover.body
+
+
+def test_read_handover_refuses_a_missing_gate(sut, tmp_path):
+    with pytest.raises(RuntimeError, match="no usable handover"):
+        sut.read_handover(make_candidate(sut), tmp_path)
+
+
+def test_read_handover_refuses_a_broken_gate(sut, tmp_path):
+    (tmp_path / "gate.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="no usable handover"):
+        sut.read_handover(make_candidate(sut), tmp_path)
+
+
+def test_read_handover_refuses_an_unknown_verdict(sut, tmp_path):
+    (tmp_path / "gate.json").write_text(json.dumps({"event": "MERGE"}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="names no valid verdict: MERGE"):
+        sut.read_handover(make_candidate(sut), tmp_path)
+
+
+def test_gate_args_point_at_every_handover_file(sut, tmp_path):
+    args = sut.gate_args(make_candidate(sut, number=7), tmp_path, "APPROVE")
+    assert args[1].endswith("verify-review-claims.py")
+    assert "--event" in args
+    assert args[args.index("--event") + 1] == "APPROVE"
+    assert "--scan-injection" in args
+    assert "--strict-evidence" in args
+    for name in ("draft.md", "report.md", "threads.json", "replies.json", "inline.json", "evidence.log"):
+        assert str(tmp_path / name) in args
+    assert args[-1] == "--json"
+
+
+def test_revalidate_reports_the_gate_error(sut, tmp_path, mocker):
+    handover = sut.Handover(tmp_path, "APPROVE", "", (), ())
+    mocker.patch.object(sut, "run", return_value=MagicMock(returncode=1, stdout="ERROR hit\n", stderr=""))
+    ok, message = sut.revalidate(make_candidate(sut), handover)
+    assert ok is False
+    assert "ERROR hit" in message
+
+
+def test_revalidate_returns_the_composed_body(sut, tmp_path, mocker):
+    handover = sut.Handover(tmp_path, "COMMENT", "", (), ())
+    mocker.patch.object(
+        sut, "run", return_value=MagicMock(returncode=0, stdout=json.dumps({"body": "composed"}), stderr="")
+    )
+    assert sut.revalidate(make_candidate(sut), handover) == (True, "composed")
+
+
+def test_reply_args_address_the_thread(sut):
+    args = sut.reply_args(make_candidate(sut, number=7), {"id": 5, "body": "Still open."})
+    assert args[:4] == ["gh-as-bot", "api", "-X", "POST"]
+    assert args[4] == "repos/os-autoinst/openQA/pulls/7/comments/5/replies"
+    assert args[5:] == ["-f", "body=Still open."]
+
+
+def test_review_payload_carries_the_inline_comments(sut):
+    payload = sut.review_payload(
+        make_candidate(sut, number=7),
+        "REQUEST_CHANGES",
+        "A body.",
+        ({"path": "t/01.t", "line": 3, "body": "inline"},),
+    )
+    assert payload[:5] == ["gh-as-bot", "api", "-X", "POST", "repos/os-autoinst/openQA/pulls/7/reviews"]
+    assert "event=REQUEST_CHANGES" in payload
+    assert "body=A body." in payload
+    assert "comments[][path]=t/01.t" in payload
+    assert "comments[][line]=3" in payload
+    assert "comments[][body]=inline" in payload
+
+
+def test_review_payload_leaves_out_an_empty_body(sut):
+    payload = sut.review_payload(make_candidate(sut), "APPROVE", "", ())
+    assert "body=" not in " ".join(payload)
+
+
+def test_post_handover_refuses_a_rejected_draft(sut, tmp_path, mocker):
+    handover = sut.Handover(tmp_path, "APPROVE", "", (), ({"id": 5, "body": "x"}))
+    mocker.patch.object(sut, "revalidate", return_value=(False, "injection attempt in PR body"))
+    command = mocker.patch.object(sut, "run")
+    ok, reason = sut.post_handover(make_candidate(sut), handover)
+    assert ok is False
+    assert "claim gate rejected the handover" in reason
+    command.assert_not_called()
+
+
+def test_post_handover_posts_replies_before_one_review(sut, tmp_path, mocker):
+    handover = sut.Handover(
+        tmp_path, "REQUEST_CHANGES", "", ({"path": "a", "line": 1, "body": "b"},), ({"id": 5, "body": "x"},)
+    )
+    mocker.patch.object(sut, "revalidate", return_value=(True, "composed body"))
+    command = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stdout="", stderr=""))
+    assert sut.post_handover(make_candidate(sut), handover) == (True, "")
+    assert "replies" in " ".join(command.call_args_list[0].args[0])
+    assert command.call_args.args[0][4].endswith("/reviews")
+
+
+def test_post_handover_aborts_before_the_review_when_a_reply_did_not_land(sut, tmp_path, mocker):
+    handover = sut.Handover(tmp_path, "COMMENT", "", (), ({"id": 5, "body": "x"},))
+    mocker.patch.object(sut, "revalidate", return_value=(True, "body"))
+    mocker.patch.object(sut, "reply_landed", return_value=False)
+    command = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=1, stdout="", stderr="502"))
+    ok, reason = sut.post_handover(make_candidate(sut), handover)
+    assert ok is False
+    assert "reply 5 did not land" in reason
+    assert command.call_count == 1
+
+
+def test_post_handover_accepts_a_reply_that_landed_despite_the_error(sut, tmp_path, mocker):
+    handover = sut.Handover(tmp_path, "COMMENT", "", (), ({"id": 5, "body": "x"},))
+    mocker.patch.object(sut, "revalidate", return_value=(True, "body"))
+    mocker.patch.object(sut, "reply_landed", return_value=True)
+    command = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=1, stdout="", stderr="502"))
+    ok, reason = sut.post_handover(make_candidate(sut), handover)
+    assert ok is False
+    assert "review post failed" in reason
+    assert command.call_count == 2
+
+
+def test_reply_landed_reads_the_thread(sut, mocker):
+    mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stdout="99\n", stderr=""))
+    assert sut.reply_landed(make_candidate(sut), {"id": 5}) is True
+    mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stdout="", stderr=""))
+    assert sut.reply_landed(make_candidate(sut), {"id": 5}) is False
+
+
+def test_post_from_host_is_the_bwrap_runner_outside_a_dry_run(sut):
+    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=False)) is True
+    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=True)) is False
+    assert sut.post_from_host(argparse.Namespace(runner="pi", dry_run=False)) is False
+
+
+def test_review_candidate_posts_a_validated_handover(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, log=tmp_path / "1.log"))
+    mocker.patch.object(sut, "read_handover", return_value=sut.Handover(tmp_path, "APPROVE", "", (), ()))
+    post = mocker.patch.object(sut, "post_handover", return_value=(True, ""))
+    mocker.patch.object(sut, "confirm_posted", return_value=(True, ""))
+    args = review_args()
+    args.runner = "bwrap"
+    ok = sut.review_candidate(
+        make_candidate(sut),
+        make_state(sut),
+        ("C1", CUTOFF),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips={},
+        cache=tmp_path,
+    )
+    assert ok is True
+    post.assert_called_once()
+
+
+def test_review_candidate_reports_a_failed_post(sut, tmp_path, mocker, capsys):
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, log=tmp_path / "1.log"))
+    mocker.patch.object(sut, "read_handover", return_value=sut.Handover(tmp_path, "APPROVE", "", (), ()))
+    mocker.patch.object(sut, "post_handover", return_value=(False, "reply 5 did not land"))
+    mocker.patch.object(sut, "confirm_posted", side_effect=AssertionError("nothing to confirm"))
+    args = review_args()
+    args.runner = "bwrap"
+    ok = sut.review_candidate(
+        make_candidate(sut),
+        make_state(sut),
+        ("C1", CUTOFF),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips={},
+        cache=tmp_path,
+    )
+    assert ok is False
+    assert "reply 5 did not land" in capsys.readouterr().err
+
+
+def test_review_candidate_reports_a_rejected_handover(sut, tmp_path, mocker, capsys):
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, log=tmp_path / "1.log"))
+    mocker.patch.object(sut, "read_handover", side_effect=RuntimeError("no usable handover for #1"))
+    mocker.patch.object(sut, "confirm_posted", side_effect=AssertionError("nothing to confirm"))
+    args = review_args()
+    args.runner = "bwrap"
+    ok = sut.review_candidate(
+        make_candidate(sut),
+        make_state(sut),
+        ("C1", CUTOFF),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips={},
+        cache=tmp_path,
+    )
+    assert ok is False
+    assert "no usable handover" in capsys.readouterr().err
+
+
+def test_review_command_asks_the_session_for_a_handover(sut, tmp_path):
+    cmd = sut.review_command(
+        make_candidate(sut, number=7),
+        tmp_path,
+        runner="bwrap",
+        dry_run=False,
+        out_dir=tmp_path,
+        worktree=tmp_path / "wt",
+        handover=tmp_path / "handover",
+    )
+    assert cmd[-1].endswith(
+        f"/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --handover {tmp_path / 'handover'} --no-test-run"
+    )
+
+
+def test_runner_env_keeps_the_write_gate_closed_for_a_handover(sut, tmp_path):
+    env = sut.runner_env(dry_run=False, out_dir=tmp_path, handover=tmp_path / "handover")
+    assert "REVIEW_BOT_POST" not in env
+    assert env["REVIEW_BOT_REPORT"] == str(tmp_path / "handover" / "report.md")
+
+
+def test_run_review_prepares_the_handover_directory(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    popen = fake_session(mocker, sut)
+    sut.run_review(make_candidate(sut, number=2), tmp_path, runner="bwrap", dry_run=False, log_dir=tmp_path, timeout=5)
+    handover = tmp_path / "os-autoinst-openQA-2"
+    assert handover.is_dir()
+    assert popen.call_args.kwargs["env"].get("REVIEW_BOT_POST") is None
+    assert "--handover" in popen.call_args.args[0][-1]
+
+
+def test_run_review_does_not_prepare_a_handover_in_a_dry_run(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    fake_session(mocker, sut)
+    sut.run_review(make_candidate(sut, number=2), tmp_path, runner="bwrap", dry_run=True, log_dir=tmp_path, timeout=5)
+    assert not (tmp_path / "os-autoinst-openQA-2").exists()
+
+
 def test_main_requires_a_scope(sut, mocker, capsys):
     mocker.patch.object(sut, "infer_owner", return_value="")
     assert sut.main([]) == 2

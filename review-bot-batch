@@ -46,6 +46,8 @@ BOT_FALLBACK = "os-autoinst-review"
 DEFAULT_ROOTS = (Path.home() / "local" / "os-autoinst",)
 DEFAULT_CACHE = Path.home() / ".cache" / "review-bot"
 WORKTREE_ROOT = Path(tempfile.gettempdir())
+GATE_TOOL = Path.home() / ".config" / "opencode" / "tools" / "verify-review-claims.py"
+REVIEW_EVENTS = ("APPROVE", "REQUEST_CHANGES", "COMMENT")
 DEFAULT_LIMIT = 10
 DEFAULT_TIMEOUT = 1200.0
 # Only these reach the nested runner: PR content must not be able to make a session print the operator's
@@ -207,6 +209,17 @@ class ReviewOutcome:
     skipped: bool
     log: Path
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class Handover:
+    """What one session drafted for the host to validate and post."""
+
+    directory: Path
+    event: str
+    body: str
+    inline: tuple[dict[str, Any], ...]
+    replies: tuple[dict[str, Any], ...]
 
 
 @dataclass(frozen=True)
@@ -775,9 +788,10 @@ def review_command(
     extra_args: list[str] | None = None,
     out_dir: Path | None = None,
     worktree: Path | None = None,
+    handover: Path | None = None,
 ) -> list[str]:
     """Build the nested review invocation for one PR with the selected runner."""
-    mode = "--dry-run" if dry_run else "--post"
+    mode = f"--handover {handover}" if handover is not None else ("--dry-run" if dry_run else "--post")
     # The unattended session runs no command from the PR: the diff decides, never an execution.
     suffix = " --comment" if comment_only else ""
     suffix += " --no-test-run"
@@ -817,7 +831,12 @@ def review_command(
 
 
 def runner_env(
-    *, dry_run: bool, out_dir: Path, report: Path | None = None, worktree: Path | None = None
+    *,
+    dry_run: bool,
+    out_dir: Path,
+    report: Path | None = None,
+    worktree: Path | None = None,
+    handover: Path | None = None,
 ) -> dict[str, str]:
     """Environment for the nested runner: the allowlist, the handover dir and nothing inherited.
 
@@ -828,6 +847,9 @@ def runner_env(
     env["REVIEW_BOT_HANDOVER"] = str(out_dir)
     if worktree is not None:
         env["REVIEW_BOT_WORKTREE"] = str(worktree)
+    if handover is not None:
+        env["REVIEW_BOT_REPORT"] = str(handover / "report.md")
+        return env
     if not dry_run:
         env["REVIEW_BOT_POST"] = "1"
         if report is not None:
@@ -876,6 +898,150 @@ def run_session(
         return proc.returncode, True
 
 
+def handover_dir(log_dir: Path, cand: Candidate) -> Path:
+    """Return the directory one session writes its handover into."""
+    return log_dir / cand.slug
+
+
+def read_json_file(path: Path) -> list[dict[str, Any]]:
+    """Read a JSON handover file, tolerating an empty or missing one."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return json.loads(text) if text.strip() else []
+
+
+def read_handover(cand: Candidate, directory: Path) -> Handover:
+    """Read what one session handed over, refusing a handover without a valid verdict."""
+    try:
+        gate = json.loads((directory / "gate.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        msg = f"no usable handover for #{cand.number}: {err}"
+        raise RuntimeError(msg) from err
+    event = gate.get("event") or ""
+    if event not in REVIEW_EVENTS:
+        msg = f"handover for #{cand.number} names no valid verdict: {event or 'none'}"
+        raise RuntimeError(msg)
+    return Handover(
+        directory=directory,
+        event=event,
+        body=gate.get("body") or "",
+        inline=tuple(read_json_file(directory / "inline.json")),
+        replies=tuple(read_json_file(directory / "replies.json")),
+    )
+
+
+def gate_args(cand: Candidate, directory: Path, event: str) -> list[str]:
+    """Return the claim-gate call that re-validates a handover on the host."""
+    return [
+        sys.executable,
+        str(GATE_TOOL),
+        "--repo",
+        cand.repo,
+        "--pr",
+        str(cand.number),
+        "--event",
+        event,
+        "--scan-injection",
+        "--strict-evidence",
+        "--draft",
+        str(directory / "draft.md"),
+        "--report",
+        str(directory / "report.md"),
+        "--threads",
+        str(directory / "threads.json"),
+        "--replies",
+        str(directory / "replies.json"),
+        "--inline",
+        str(directory / "inline.json"),
+        "--evidence",
+        str(directory / "evidence.log"),
+        "--json",
+    ]
+
+
+def revalidate(cand: Candidate, handover: Handover) -> tuple[bool, str]:
+    """Re-run the claim gate on the handover and return its freshly composed body."""
+    res = run(gate_args(cand, handover.directory, handover.event))
+    if res.returncode != 0:
+        detail = " ".join((res.stdout or res.stderr).split())[:300]
+        return False, detail
+    return True, (json.loads(res.stdout or "{}").get("body") or "")
+
+
+def reply_args(cand: Candidate, reply: dict[str, Any]) -> list[str]:
+    """Return the API call that answers one open thread."""
+    return [
+        "gh-as-bot",
+        "api",
+        "-X",
+        "POST",
+        f"repos/{cand.repo}/pulls/{cand.number}/comments/{reply.get('id')}/replies",
+        "-f",
+        f"body={reply.get('body') or ''}",
+    ]
+
+
+def review_payload(cand: Candidate, event: str, body: str, inline: tuple[dict[str, Any], ...]) -> list[str]:
+    """Return the one API call that posts a review together with its inline comments."""
+    args = [
+        "gh-as-bot",
+        "api",
+        "-X",
+        "POST",
+        f"repos/{cand.repo}/pulls/{cand.number}/reviews",
+        "-f",
+        f"event={event}",
+    ]
+    if body:
+        args += ["-f", f"body={body}"]
+    for comment in inline:
+        args += [
+            "-f",
+            f"comments[][path]={comment.get('path')}",
+            "-F",
+            f"comments[][line]={comment.get('line')}",
+            "-f",
+            f"comments[][body]={comment.get('body') or ''}",
+        ]
+    return args
+
+
+def reply_landed(cand: Candidate, reply: dict[str, Any]) -> bool:
+    """Return whether the reply is now the last comment of its thread."""
+    res = run([
+        "gh-as-bot",
+        "api",
+        f"repos/{cand.repo}/pulls/{cand.number}/comments/{reply.get('id')}/replies",
+        "--jq",
+        ".[-1].id",
+    ])
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def post_handover(cand: Candidate, handover: Handover) -> tuple[bool, str]:
+    """Validate the handover, answer the open threads first, then post one review.
+
+    A reply that did not land aborts before the review; a review that fails after replies landed is
+    reported with the threads it left behind, and nothing is retried.
+    """
+    ok, body = revalidate(cand, handover)
+    if not ok:
+        return False, f"claim gate rejected the handover: {body}"
+    landed = []
+    for reply in handover.replies:
+        res = run(reply_args(cand, reply))
+        if res.returncode != 0 and not reply_landed(cand, reply):
+            return False, f"reply {reply.get('id')} did not land: {res.stderr.strip()[:120]}"
+        landed.append(reply.get("id"))
+    res = run(review_payload(cand, handover.event, body, handover.inline))
+    if res.returncode != 0:
+        note = f"; replied in {landed}" if landed else ""
+        return False, f"review post failed: {res.stderr.strip()[:120]}{note}"
+    return True, ""
+
+
 def workspace_state(checkout: Path) -> set[str]:
     """Return the checkout's dirty paths and registered worktrees, to compare around a session."""
     status = run(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"])
@@ -907,6 +1073,9 @@ def run_review(
     before = workspace_state(checkout)
     worktree = create_worktree(checkout, cand)
     log_dir.mkdir(parents=True, exist_ok=True)
+    handover = handover_dir(log_dir, cand) if runner == "bwrap" and not dry_run else None
+    if handover is not None:
+        handover.mkdir(parents=True, exist_ok=True)
     log = log_dir / f"{cand.slug}.log"
     cmd = review_command(
         cand,
@@ -919,6 +1088,7 @@ def run_review(
         extra_args=extra_args,
         out_dir=log_dir,
         worktree=worktree,
+        handover=handover,
     )
     timed_out = False
     try:
@@ -931,6 +1101,7 @@ def run_review(
                     out_dir=log_dir,
                     report=log_dir / f"{cand.slug}.report.md",
                     worktree=worktree,
+                    handover=handover,
                 ),
                 stdout=handle,
                 timeout=timeout,
@@ -1064,6 +1235,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def post_from_host(args: argparse.Namespace) -> bool:
+    """Return whether the batch posts and the session only drafts."""
+    return args.runner == "bwrap" and not args.dry_run
+
+
+def post_and_confirm(cand: Candidate, log_dir: Path, login: str, outcome: ReviewOutcome) -> tuple[bool, str]:
+    """Post one validated handover and confirm the review is visible on the head."""
+    try:
+        handover = read_handover(cand, handover_dir(log_dir, cand))
+    except RuntimeError as err:
+        return False, str(err)
+    posted, reason = post_handover(cand, handover)
+    if not posted:
+        return False, reason
+    return confirm_posted(cand, login, outcome, dry_run=False)
+
+
 def review_candidate(
     cand: Candidate,
     state: PrState,
@@ -1102,6 +1290,8 @@ def review_candidate(
         record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name)
     if outcome.reason:
         ok, reason = False, outcome.reason
+    elif post_from_host(args) and not outcome.skipped:
+        ok, reason = post_and_confirm(cand, log_dir, login, outcome)
     else:
         ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run)
     status = "skip" if outcome.skipped else ("ok" if ok else "FAILED")
