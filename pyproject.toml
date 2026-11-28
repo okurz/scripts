@@ -178,11 +178,14 @@ max-complexity = 9
 "redmine-fetcher" = ["T201"]
 "pr-sweep" = ["S108", "T201"]
 "review-bot-batch" = ["T201", "PLR0913"]
-"pi-review-bwrap" = [
+"review-sandbox-argv" = [
     "PLR0913",  # the bind list, the env and the cgroup caps are one argv, not six concerns
     "S108",     # S108: the masks name the temp dirs on purpose
-    "S606",     # S606: the wrapper exists to exec bwrap without a shell
+    "S606",     # S606: the builder exists to exec bwrap without a shell
     "T201",
+]
+"pi-review-bwrap" = [
+    "S606",     # S606: the wrapper execs the builder without a shell
 ]
 "gh-pr-triage" = ["T201"]
 "osc-list-all-unresolvables" = ["T201"]

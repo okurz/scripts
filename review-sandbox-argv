@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Build and run the review sandbox: an explicit bwrap allowlist plus a systemd scope.
+
+The boundary is the OS, not the prompt: PR content reaches the model, so this builder decides what a
+fully compromised session can read, write and signal. Everything outside the bind list is absent, and
+the session sees the read token only, never the write credentials. ``pi-review-bwrap`` and the safety
+suite both go through it, so the tests exercise the production bind list.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+PI_AGENT = HOME / ".pi" / "agent"
+READ_TOKEN = HOME / ".config" / "review-assistant" / "read-token"
+# `/var/lib/ca-certificates` holds the CA bundle that /etc/ssl/certs links to, so egress needs it.
+SYSTEM_RO_BINDS = (
+    "/usr",
+    "/etc",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/var/lib/ca-certificates",
+)
+MASKED_TMPFS = ("/run", "/var/run", "/tmp", "/var/tmp", "/media", "/mnt")
+SANDBOX_PATH = f"{HOME}/bin:{HOME}/.pi/agent/bin:/usr/local/bin:/usr/bin:/bin"
+ENV_PASSTHROUGH = ("LANG", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
+LITERAL_CREDENTIAL_KEYS = ("key", "apiKey", "api_key", "token", "secret")
+AGENT_CONFIG_FILES = ("settings.json", "models.json", "models-store.json")
+AGENT_LINKED = ("AGENTS.md", "APPEND_SYSTEM.md", "prompts", "skills", "extensions")
+SCOPE_PROPERTIES = (
+    "MemoryHigh=16G",
+    "MemoryMax=20G",
+    "CPUQuota=1000%",
+    "TasksMax=1024",
+)
+
+
+def git_common_dir(checkout: Path) -> Path:
+    """Return the git directory that holds the worktree registrations of ``checkout``."""
+    res = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        msg = f"cannot resolve the git directory of {checkout}: {res.stderr.strip()}"
+        raise RuntimeError(msg)
+    return Path(res.stdout.strip())
+
+
+def filtered_auth(path: Path) -> dict:
+    """Return the auth entries that name an env var, dropping every literal credential."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8") or "{}")
+    kept = {}
+    for name, entry in data.items():
+        if not isinstance(entry, dict) or not entry.get("env"):
+            continue
+        if any(key in LITERAL_CREDENTIAL_KEYS for key in entry):
+            continue
+        kept[name] = entry
+    return kept
+
+
+def route_key_files(route: str) -> list[Path]:
+    """Return the single files the pi model entry of ``route`` reads its key from."""
+    models = json.loads((PI_AGENT / "models.json").read_text(encoding="utf-8"))
+    entry = (models.get("providers") or {}).get(route) or {}
+    api_key = entry.get("apiKey") or ""
+    if not api_key.startswith("!"):
+        return []
+    words = [Path(word).expanduser() for word in shlex.split(api_key[1:]) if word.startswith(("/", "~"))]
+    return [word for word in words if word.is_file()]
+
+
+def prepare_agent_dir(out: Path) -> Path:
+    """Return a writable agent directory: config copied, resources linked, no credential value.
+
+    pi writes trust decisions and their lock into its agent directory, so that directory is a per-run
+    copy; the read-only installation it resolves from its own launcher stays where it is.
+    """
+    agent = out / "pi-agent"
+    agent.mkdir(parents=True, exist_ok=True)
+    for name in AGENT_CONFIG_FILES:
+        source = PI_AGENT / name
+        if source.is_file():
+            (agent / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    for name in AGENT_LINKED:
+        source = PI_AGENT / name
+        link = agent / name
+        if source.exists() and not (link.exists() or link.is_symlink()):
+            link.symlink_to(source)
+    auth = filtered_auth(PI_AGENT / "auth.json")
+    (agent / "auth.json").write_text(f"{json.dumps(auth, indent=2)}\n", encoding="utf-8")
+    return agent
+
+
+def sandbox_env(out: Path, agent: Path) -> dict[str, str]:
+    """Return the whole environment the session gets: no inheritance, no credentials."""
+    env = {
+        "PATH": SANDBOX_PATH,
+        "HOME": str(HOME),
+        "TMPDIR": "/tmp",
+        "GH_AS_BOT_MODE": "read",
+        "PI_CODING_AGENT_DIR": str(agent),
+        "PI_CODING_AGENT_SESSION_DIR": str(out / "sessions"),
+        "REVIEW_BOT_HANDOVER": str(out),
+    }
+    for name in ENV_PASSTHROUGH:
+        value = os.environ.get(name)
+        if value:
+            env[name] = value
+    return env
+
+
+def build_argv(
+    *,
+    out: Path,
+    agent: Path,
+    checkout: Path,
+    worktree: Path,
+    route: str,
+    command: list[str],
+) -> list[str]:
+    """Build the bwrap argv for one session: the bind list, the masks, the env and the namespace."""
+    git_dir = git_common_dir(checkout)
+    admin_dir = git_dir / "worktrees" / worktree.name
+    argv = [
+        "bwrap",
+        "--clearenv",
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--unshare-cgroup",
+        "--cap-drop",
+        "ALL",
+        "--die-with-parent",
+        "--new-session",
+        "--share-net",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+    ]
+    for path in SYSTEM_RO_BINDS:
+        argv += ["--ro-bind", path, path]
+    for path in MASKED_TMPFS:
+        argv += ["--tmpfs", path]
+    argv += ["--tmpfs", str(HOME)]
+    for path in (
+        HOME / "bin",
+        HOME / ".config" / "opencode",
+        HOME / ".agents" / "skills",
+        PI_AGENT,
+        HOME / ".gitconfig",
+    ):
+        if path.exists():
+            argv += ["--ro-bind", str(path), str(path)]
+    argv += ["--ro-bind", str(READ_TOKEN), str(READ_TOKEN)]
+    for key in route_key_files(route):
+        argv += ["--ro-bind", str(key), str(key)]
+    argv += [
+        "--ro-bind",
+        str(git_dir),
+        str(git_dir),
+        "--bind",
+        str(admin_dir),
+        str(admin_dir),
+        "--bind",
+        str(worktree),
+        str(worktree),
+        "--bind",
+        str(out),
+        str(out),
+    ]
+    for name, value in sandbox_env(out, agent).items():
+        argv += ["--setenv", name, value]
+    return [*argv, "--chdir", str(worktree), *command]
+
+
+def scope_argv(argv: list[str]) -> list[str]:
+    """Wrap the sandbox in a transient user scope that carries the cgroup caps."""
+    properties = [f"--property={prop}" for prop in SCOPE_PROPERTIES]
+    return ["systemd-run", "--user", "--scope", "--quiet", *properties, *argv]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Prepare the sandbox payload and exec it, or print the argv with ``--print-argv``."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--print-argv", action="store_true", help="print the full argv and exit")
+    parser.add_argument("--out", required=True, type=Path, help="handover directory, writable")
+    parser.add_argument("--worktree", required=True, type=Path, help="host-created worktree of the PR")
+    parser.add_argument("--checkout", required=True, type=Path, help="host checkout the worktree belongs to")
+    parser.add_argument("--route", default="", help="model route whose key file the session may read")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = [arg for arg in args.command if arg != "--"]
+    if not command:
+        print("review-sandbox-argv: no command to run", file=sys.stderr)
+        return 2
+    if not READ_TOKEN.is_file():
+        print(f"review-sandbox-argv: read token missing: {READ_TOKEN}", file=sys.stderr)
+        return 2
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "sessions").mkdir(exist_ok=True)
+    agent = prepare_agent_dir(args.out)
+    full = scope_argv(
+        build_argv(
+            out=args.out,
+            agent=agent,
+            checkout=args.checkout,
+            worktree=args.worktree,
+            route=args.route,
+            command=command,
+        )
+    )
+    if args.print_argv:
+        print(shlex.join(full))
+        return 0
+    os.execvp(full[0], full)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
