@@ -526,6 +526,71 @@ def test_review_command_comment_only_appends_comment_flag(sut, tmp_path):
     )
 
 
+def test_review_command_bwrap_wraps_the_pi_argv_in_the_sandbox(sut, tmp_path):
+    cand = make_candidate(sut, number=7)
+    cmd = sut.review_command(
+        cand,
+        tmp_path,
+        runner="bwrap",
+        dry_run=True,
+        model="helmcode/deepseek-v4-flash",
+        out_dir=tmp_path / "out",
+        worktree=Path("/tmp/os-autoinst-openQA-7"),
+    )
+    assert cmd[0] == sut.bwrap_runner()
+    assert cmd[1:3] == ["--out", str(tmp_path / "out")]
+    assert cmd[3:5] == ["--worktree", "/tmp/os-autoinst-openQA-7"]
+    assert cmd[5:7] == ["--checkout", str(tmp_path)]
+    assert cmd[7:9] == ["--route", "helmcode"]
+    assert cmd[9] == "--"
+    assert cmd[10:] == [
+        "pi",
+        "--no-mcp",
+        "--model",
+        "helmcode/deepseek-v4-flash",
+        "-p",
+        "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --dry-run --no-test-run",
+    ]
+
+
+def test_review_command_bwrap_without_a_model_omits_the_route(sut, tmp_path):
+    cmd = sut.review_command(
+        make_candidate(sut, number=7),
+        tmp_path,
+        runner="bwrap",
+        dry_run=False,
+        out_dir=tmp_path,
+        worktree=tmp_path / "wt",
+    )
+    assert "--route" not in cmd
+
+
+@pytest.mark.parametrize(("out_dir", "worktree"), [(None, Path("/tmp/wt")), (Path("/tmp/out"), None)])
+def test_review_command_bwrap_needs_the_out_dir_and_the_worktree(sut, tmp_path, out_dir, worktree):
+    with pytest.raises(ValueError, match="needs the out dir and the worktree"):
+        sut.review_command(
+            make_candidate(sut, number=7),
+            tmp_path,
+            runner="bwrap",
+            dry_run=True,
+            out_dir=out_dir,
+            worktree=worktree,
+        )
+
+
+def test_bwrap_runner_falls_back_to_the_local_bin(sut, mocker):
+    mocker.patch.object(sut.shutil, "which", return_value=None)
+    assert sut.bwrap_runner() == str(Path.home() / "bin" / "pi-review-bwrap")
+
+
+def test_run_review_wraps_the_session_when_the_bwrap_runner_is_selected(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    popen = fake_session(mocker, sut)
+    sut.run_review(make_candidate(sut, number=1), tmp_path, runner="bwrap", dry_run=True, log_dir=tmp_path, timeout=5)
+    assert popen.call_args.args[0][0] == sut.bwrap_runner()
+    assert str(tmp_path) in popen.call_args.args[0]
+
+
 def test_review_command_never_lets_a_session_run_pr_code(sut, tmp_path):
     cand = make_candidate(sut, number=7)
     for runner in ("pi", "opencode"):
@@ -1071,6 +1136,7 @@ def test_remove_worktree_unregisters_and_deletes_the_directory(sut, tmp_path, fa
     path.mkdir()
     (path / "planted.py").write_text("x\n", encoding="utf-8")
     fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "remove"], stdout="")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "rev-parse"], stdout=f"{tmp_path}/.git\n")
     fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "prune"], stdout="")
     sut.remove_worktree(tmp_path, path)
     assert fake_subprocess.commands(["git", "-C", str(tmp_path), "worktree", "remove"])[0][:6] == [
@@ -1086,8 +1152,38 @@ def test_remove_worktree_unregisters_and_deletes_the_directory(sut, tmp_path, fa
 
 def test_remove_worktree_tolerates_a_path_that_is_already_gone(sut, tmp_path, fake_subprocess):
     fake_subprocess.on(["git", "-C", str(tmp_path), "worktree"], stdout="")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "rev-parse"], stdout=f"{tmp_path}/.git\n")
     sut.remove_worktree(tmp_path, tmp_path / "gone")
     assert not (tmp_path / "gone").exists()
+
+
+def test_remove_worktree_drops_a_registration_the_session_locked(sut, tmp_path, fake_subprocess):
+    path = tmp_path / "os-autoinst-openQA-7"
+    path.mkdir()
+    common = tmp_path / ".git"
+    admin = common / "worktrees" / path.name
+    admin.mkdir(parents=True)
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree"], stdout="")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "rev-parse"], stdout=f"{common}\n")
+    sut.remove_worktree(tmp_path, path)
+    assert not path.exists()
+    assert not admin.exists()
+    assert fake_subprocess.commands(["git", "-C", str(tmp_path), "worktree", "remove"])[0][:7] == [
+        "git",
+        "-C",
+        str(tmp_path),
+        "worktree",
+        "remove",
+        "--force",
+        "--force",
+    ]
+
+
+def test_remove_worktree_keeps_going_when_git_cannot_name_its_directory(sut, tmp_path, fake_subprocess):
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree"], stdout="")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "rev-parse"], stderr="fatal\n", returncode=128)
+    sut.remove_worktree(tmp_path, tmp_path / "gone")
+    assert fake_subprocess.commands(["git", "-C", str(tmp_path), "worktree", "prune"])
 
 
 def test_run_review_hands_the_worktree_to_the_session(sut, tmp_path, mocker):

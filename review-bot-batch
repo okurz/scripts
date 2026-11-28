@@ -68,6 +68,10 @@ RUNNER_ENV_ALLOWLIST = (
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "NO_PROXY",
+    # The sandbox wrapper starts the cgroup scope outside bwrap, so it needs the user bus; bwrap
+    # clears both variables again for the session itself.
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
 )
 DEFAULT_INTERVAL = 1200.0
 REVIEW_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "COMMENTED"})
@@ -738,11 +742,25 @@ def create_worktree(checkout: Path, cand: Candidate, *, root: Path = WORKTREE_RO
 
 
 def remove_worktree(checkout: Path, path: Path) -> None:
-    """Drop the worktree and its registration; a path git no longer knows is still cleaned up."""
-    run(["git", "-C", str(checkout), "worktree", "remove", "--force", str(path)])
-    run(["git", "-C", str(checkout), "worktree", "prune"])
+    """Drop the worktree and its registration, whatever the session left behind.
+
+    A session that locked its worktree, or died mid-write, must not leave a registration that the
+    workspace check then reports as a changed checkout.
+    """
+    run(["git", "-C", str(checkout), "worktree", "remove", "--force", "--force", str(path)])
     if path.exists():
         shutil.rmtree(path, ignore_errors=True)
+    admin = run(["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if admin.returncode == 0:
+        stale = Path(admin.stdout.strip()) / "worktrees" / path.name
+        if stale.exists():
+            shutil.rmtree(stale, ignore_errors=True)
+    run(["git", "-C", str(checkout), "worktree", "prune"])
+
+
+def bwrap_runner() -> str:
+    """Return the sandbox wrapper that runs a session under bwrap."""
+    return shutil.which("pi-review-bwrap") or str(Path.home() / "bin" / "pi-review-bwrap")
 
 
 def review_command(
@@ -755,6 +773,8 @@ def review_command(
     auto: bool = False,
     comment_only: bool = False,
     extra_args: list[str] | None = None,
+    out_dir: Path | None = None,
+    worktree: Path | None = None,
 ) -> list[str]:
     """Build the nested review invocation for one PR with the selected runner."""
     mode = "--dry-run" if dry_run else "--post"
@@ -775,7 +795,25 @@ def review_command(
             f"{cand.url} {mode}{suffix}",
         ]
     flags = [*(["--model", model] if model else []), *extra]
-    return ["pi", "--no-mcp", *flags, "-p", f"/review-as-bot {cand.url} {mode}{suffix}"]
+    inner = ["pi", "--no-mcp", *flags, "-p", f"/review-as-bot {cand.url} {mode}{suffix}"]
+    if runner != "bwrap":
+        return inner
+    if out_dir is None or worktree is None:
+        msg = "the bwrap runner needs the out dir and the worktree"
+        raise ValueError(msg)
+    route = model.split("/", 1)[0] if model else ""
+    return [
+        bwrap_runner(),
+        "--out",
+        str(out_dir),
+        "--worktree",
+        str(worktree),
+        "--checkout",
+        str(checkout),
+        *(["--route", route] if route else []),
+        "--",
+        *inner,
+    ]
 
 
 def runner_env(
@@ -879,6 +917,8 @@ def run_review(
         auto=auto,
         comment_only=comment_only,
         extra_args=extra_args,
+        out_dir=log_dir,
+        worktree=worktree,
     )
     timed_out = False
     try:
@@ -1007,9 +1047,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--log-dir", default="", help="directory for per-PR logs (default: ~/.cache/review-bot/logs)")
     parser.add_argument(
         "--runner",
-        choices=("pi", "opencode"),
+        choices=("pi", "opencode", "bwrap"),
         default="pi",
-        help="nested review runner (default: pi)",
+        help="nested review runner (default: pi; bwrap runs pi inside the sandbox)",
     )
     parser.add_argument("--model", default="", help="model passed to the nested runner (opencode: -m, pi: --model)")
     parser.add_argument("--auto", action="store_true", help="pass --auto to opencode to auto-approve permissions")
