@@ -460,11 +460,13 @@ def test_review_command_pi_is_default_and_forwards_model_and_extra_args(sut, tmp
     cand = make_candidate(sut, number=7)
     assert sut.review_command(cand, tmp_path, dry_run=False) == [
         "pi",
+        "--no-mcp",
         "-p",
         "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --post",
     ]
     assert sut.review_command(cand, tmp_path, dry_run=True, model="provider/model", extra_args=["--verbose"]) == [
         "pi",
+        "--no-mcp",
         "--model",
         "provider/model",
         "--verbose",
@@ -739,8 +741,8 @@ def test_parse_args_rejects_unknown_runner(sut):
     ("argv", "expected"),
     [
         (["--runner", "opencode", "--auto"], ["opencode", "run", "--dir"]),
-        (["--pi-arg=--verbose"], ["pi", "--verbose"]),
-        (["--runner-arg=--verbose"], ["pi", "--verbose"]),
+        (["--pi-arg=--verbose"], ["pi", "--no-mcp", "--verbose"]),
+        (["--runner-arg=--verbose"], ["pi", "--no-mcp", "--verbose"]),
     ],
 )
 def test_parse_args_runner_options_reach_the_command(sut, argv, expected, tmp_path):
@@ -909,14 +911,14 @@ def test_main_watch_survives_a_failed_cycle(sut, mocker, capsys):
     assert "cycle failed: bad payload" in capsys.readouterr().err
 
 
-def test_runner_env_grants_post_for_live_runs(sut, monkeypatch):
+def test_runner_env_grants_post_for_live_runs(sut, monkeypatch, tmp_path):
     monkeypatch.delenv("REVIEW_BOT_POST", raising=False)
-    assert sut.runner_env(dry_run=False)["REVIEW_BOT_POST"] == "1"
+    assert sut.runner_env(dry_run=False, out_dir=tmp_path)["REVIEW_BOT_POST"] == "1"
 
 
-def test_runner_env_keeps_the_write_gate_closed_for_dry_runs(sut, monkeypatch):
+def test_runner_env_keeps_the_write_gate_closed_for_dry_runs(sut, monkeypatch, tmp_path):
     monkeypatch.setenv("REVIEW_BOT_POST", "1")
-    assert "REVIEW_BOT_POST" not in sut.runner_env(dry_run=True)
+    assert "REVIEW_BOT_POST" not in sut.runner_env(dry_run=True, out_dir=tmp_path)
 
 
 def test_run_review_passes_post_env_only_for_live_runs(sut, tmp_path, mocker):
@@ -1201,13 +1203,47 @@ def test_review_candidate_reports_why_the_confirmation_failed(sut, tmp_path, moc
 def test_runner_env_keeps_the_report_next_to_the_log(sut, monkeypatch, tmp_path):
     monkeypatch.delenv("REVIEW_BOT_REPORT", raising=False)
     report = tmp_path / "os-autoinst-openQA-1.report.md"
-    assert sut.runner_env(dry_run=False, report=report)["REVIEW_BOT_REPORT"] == str(report)
+    assert sut.runner_env(dry_run=False, out_dir=tmp_path, report=report)["REVIEW_BOT_REPORT"] == str(report)
 
 
 def test_runner_env_leaves_the_report_path_out_of_dry_runs(sut, monkeypatch, tmp_path):
     monkeypatch.setenv("REVIEW_BOT_REPORT", "/tmp/from-the-outer-shell.report.md")
-    env = sut.runner_env(dry_run=True, report=tmp_path / "os-autoinst-openQA-1.report.md")
+    env = sut.runner_env(dry_run=True, out_dir=tmp_path, report=tmp_path / "os-autoinst-openQA-1.report.md")
     assert "REVIEW_BOT_REPORT" not in env
+
+
+POLLUTED_ENVIRON = {
+    "REVIEW_ASSISTANT_GH_TOKEN": "gh-write",
+    "GITHUB_TOKEN": "gh-token",
+    "GH_TOKEN": "gh-token-env",
+    "GH_AS_BOT_MODE": "write",
+    "AWS_SECRET_ACCESS_KEY": "aws",
+    "GOOGLE_APPLICATION_CREDENTIALS": "/home/okurz/.config/gcloud/creds.json",
+    "SSH_AUTH_SOCK": "/run/user/1000/keyring/ssh",
+    "KRB5CCNAME": "FILE:/tmp/krb5cc",
+    "GPG_AGENT_INFO": "/run/user/1000/gnupg/S.gpg-agent:0:1",
+    "ANTHROPIC_API_KEY": "sk-ant",
+    "REVIEW_BOT_REPORT": "/tmp/from-the-outer-shell.report.md",
+}
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_runner_env_holds_no_inherited_secret(sut, monkeypatch, tmp_path, dry_run):
+    for name, value in POLLUTED_ENVIRON.items():
+        monkeypatch.setenv(name, value)
+    env = sut.runner_env(dry_run=dry_run, out_dir=tmp_path)
+    assert set(POLLUTED_ENVIRON).isdisjoint(env)
+    assert env["REVIEW_BOT_HANDOVER"] == str(tmp_path)
+
+
+def test_runner_env_keeps_the_shell_and_model_settings(sut, monkeypatch, tmp_path):
+    for name in ("PATH", "HOME", "LANG", "TERM", "PI_MODEL", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, f"kept-{name}")
+    env = sut.runner_env(dry_run=True, out_dir=tmp_path)
+    assert env["PATH"] == "kept-PATH"
+    assert env["PI_MODEL"] == "kept-PI_MODEL"
+    assert env["HTTPS_PROXY"] == "kept-HTTPS_PROXY"
+    assert "TMPDIR" not in env
 
 
 def test_run_review_points_the_report_at_the_log_dir(sut, tmp_path, mocker):

@@ -12,8 +12,9 @@ session runs serially in the matching local checkout; a PR the bot still blocks 
 a comment instead of a second block, while a new head gets a full verdict so the bot can lift its
 own block. A session that finds nothing new posts no review and ends with ``--- REVIEW
 SKIPPED``; its head is recorded in ``<cache>/skipped.json`` so a later cycle does not ask again.
-The runner defaults to ``pi -p "/review-as-bot <url> --post"``; ``--runner opencode`` uses
-``opencode run --command review-as-bot`` instead. Posting is the default; ``--dry-run``
+The runner defaults to ``pi --no-mcp -p "/review-as-bot <url> --post"``; ``--runner opencode`` uses
+``opencode run --command review-as-bot`` instead. The nested runner gets an allowlisted environment
+instead of the caller's. Posting is the default; ``--dry-run``
 prints each draft instead and leaves ``REVIEW_BOT_POST`` unset so the as-bot wrappers refuse
 writes. ``--watch --interval N`` repeats the cycle and gives each cycle
 its own log directory; ``--shard i/n`` restricts a batch to one residue class of PR numbers so
@@ -39,6 +40,27 @@ DEFAULT_ROOTS = (Path.home() / "local" / "os-autoinst",)
 DEFAULT_CACHE = Path.home() / ".cache" / "review-bot"
 DEFAULT_LIMIT = 10
 DEFAULT_TIMEOUT = 1200.0
+# Only these reach the nested runner: PR content must not be able to make a session print the operator's
+# shell, forge credentials or agent sockets, so the environment is built, not inherited.
+RUNNER_ENV_ALLOWLIST = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TZ",
+    "PI_CODING_AGENT_DIR",
+    "PI_CODING_AGENT_SESSION_DIR",
+    "PI_PROVIDER",
+    "PI_MODEL",
+    "PI_REASONING_LEVEL",
+    "PI_OFFLINE",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+)
 DEFAULT_INTERVAL = 1200.0
 REVIEW_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "COMMENTED"})
 REVIEW_ENTRY_FIELDS = 3
@@ -671,14 +693,17 @@ def review_command(
             f"{cand.url} {mode}{suffix}",
         ]
     flags = [*(["--model", model] if model else []), *extra]
-    return ["pi", *flags, "-p", f"/review-as-bot {cand.url} {mode}{suffix}"]
+    return ["pi", "--no-mcp", *flags, "-p", f"/review-as-bot {cand.url} {mode}{suffix}"]
 
 
-def runner_env(*, dry_run: bool, report: Path | None = None) -> dict[str, str]:
-    """Environment for the nested runner; the as-bot wrappers refuse writes without REVIEW_BOT_POST."""
-    env = dict(os.environ)
-    env.pop("REVIEW_BOT_POST", None)
-    env.pop("REVIEW_BOT_REPORT", None)
+def runner_env(*, dry_run: bool, out_dir: Path, report: Path | None = None) -> dict[str, str]:
+    """Environment for the nested runner: the allowlist, the handover dir and nothing inherited.
+
+    ``REVIEW_ASSISTANT_*``, ``GH_*``, ``GITHUB_*``, ``AWS_*``, ``GOOGLE_*``, ``SSH_AUTH_SOCK``,
+    ``KRB5CCNAME`` and ``GPG_AGENT_INFO`` stay out because no allowlist entry names them.
+    """
+    env = {name: os.environ[name] for name in RUNNER_ENV_ALLOWLIST if name in os.environ}
+    env["REVIEW_BOT_HANDOVER"] = str(out_dir)
     if not dry_run:
         env["REVIEW_BOT_POST"] = "1"
         if report is not None:
@@ -730,7 +755,7 @@ def run_review(
             res = subprocess.run(
                 cmd,
                 cwd=checkout,
-                env=runner_env(dry_run=dry_run, report=log_dir / f"{cand.slug}.report.md"),
+                env=runner_env(dry_run=dry_run, out_dir=log_dir, report=log_dir / f"{cand.slug}.report.md"),
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 check=False,
