@@ -31,9 +31,11 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -43,6 +45,7 @@ from typing import Any, TextIO
 BOT_FALLBACK = "os-autoinst-review"
 DEFAULT_ROOTS = (Path.home() / "local" / "os-autoinst",)
 DEFAULT_CACHE = Path.home() / ".cache" / "review-bot"
+WORKTREE_ROOT = Path(tempfile.gettempdir())
 DEFAULT_LIMIT = 10
 DEFAULT_TIMEOUT = 1200.0
 # Only these reach the nested runner: PR content must not be able to make a session print the operator's
@@ -722,6 +725,26 @@ def fetch_pr_head(checkout: Path, number: int) -> None:
         raise RuntimeError(msg)
 
 
+def create_worktree(checkout: Path, cand: Candidate, *, root: Path = WORKTREE_ROOT) -> Path:
+    """Add a detached worktree at the fetched PR head and return where it is."""
+    path = root / cand.slug
+    if path.exists():
+        remove_worktree(checkout, path)
+    res = run(["git", "-C", str(checkout), "worktree", "add", "--detach", str(path), "FETCH_HEAD"])
+    if res.returncode != 0:
+        msg = f"cannot create a worktree for #{cand.number}: {res.stderr.strip()}"
+        raise RuntimeError(msg)
+    return path
+
+
+def remove_worktree(checkout: Path, path: Path) -> None:
+    """Drop the worktree and its registration; a path git no longer knows is still cleaned up."""
+    run(["git", "-C", str(checkout), "worktree", "remove", "--force", str(path)])
+    run(["git", "-C", str(checkout), "worktree", "prune"])
+    if path.exists():
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def review_command(
     cand: Candidate,
     checkout: Path,
@@ -755,7 +778,9 @@ def review_command(
     return ["pi", "--no-mcp", *flags, "-p", f"/review-as-bot {cand.url} {mode}{suffix}"]
 
 
-def runner_env(*, dry_run: bool, out_dir: Path, report: Path | None = None) -> dict[str, str]:
+def runner_env(
+    *, dry_run: bool, out_dir: Path, report: Path | None = None, worktree: Path | None = None
+) -> dict[str, str]:
     """Environment for the nested runner: the allowlist, the handover dir and nothing inherited.
 
     ``REVIEW_ASSISTANT_*``, ``GH_*``, ``GITHUB_*``, ``AWS_*``, ``GOOGLE_*``, ``SSH_AUTH_SOCK``,
@@ -763,6 +788,8 @@ def runner_env(*, dry_run: bool, out_dir: Path, report: Path | None = None) -> d
     """
     env = {name: os.environ[name] for name in RUNNER_ENV_ALLOWLIST if name in os.environ}
     env["REVIEW_BOT_HANDOVER"] = str(out_dir)
+    if worktree is not None:
+        env["REVIEW_BOT_WORKTREE"] = str(worktree)
     if not dry_run:
         env["REVIEW_BOT_POST"] = "1"
         if report is not None:
@@ -837,9 +864,10 @@ def run_review(
     log_dir: Path,
     timeout: float,
 ) -> ReviewOutcome:
-    """Run one review session and tee its output to a log."""
+    """Run one review session in a host-created worktree and tee its output to a log."""
     fetch_pr_head(checkout, cand.number)
     before = workspace_state(checkout)
+    worktree = create_worktree(checkout, cand)
     log_dir.mkdir(parents=True, exist_ok=True)
     log = log_dir / f"{cand.slug}.log"
     cmd = review_command(
@@ -853,14 +881,22 @@ def run_review(
         extra_args=extra_args,
     )
     timed_out = False
-    with log.open("w", encoding="utf-8") as handle:
-        returncode, timed_out = run_session(
-            cmd,
-            cwd=checkout,
-            env=runner_env(dry_run=dry_run, out_dir=log_dir, report=log_dir / f"{cand.slug}.report.md"),
-            stdout=handle,
-            timeout=timeout,
-        )
+    try:
+        with log.open("w", encoding="utf-8") as handle:
+            returncode, timed_out = run_session(
+                cmd,
+                cwd=checkout,
+                env=runner_env(
+                    dry_run=dry_run,
+                    out_dir=log_dir,
+                    report=log_dir / f"{cand.slug}.report.md",
+                    worktree=worktree,
+                ),
+                stdout=handle,
+                timeout=timeout,
+            )
+    finally:
+        remove_worktree(checkout, worktree)
     changed = sorted(workspace_state(checkout) - before)
     reason = f"workspace changed: {', '.join(changed)}" if changed else ""
     if timed_out:

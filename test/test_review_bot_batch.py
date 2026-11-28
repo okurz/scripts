@@ -677,6 +677,14 @@ def test_review_command_opencode_resolves_relative_checkout_for_dir(sut, tmp_pat
     assert cmd[cmd.index("--dir") + 1] == str(tmp_path / "rel")
 
 
+def patch_checkout(mocker, sut, *states: set[str]):
+    """Wire a session to a fake checkout: head fetch, workspace snapshots and the worktree."""
+    mocker.patch.object(sut, "fetch_pr_head")
+    mocker.patch.object(sut, "remove_worktree")
+    mocker.patch.object(sut, "create_worktree", return_value=Path("/tmp/os-autoinst-openQA-1"))
+    return patch_workspace(mocker, sut, *states)
+
+
 def patch_workspace(mocker, sut, *states: set[str]):
     """Answer the workspace snapshots around a session; an unchanged checkout by default."""
     if states:
@@ -694,8 +702,7 @@ def fake_session(mocker, sut, *, returncode=0, pid=4242):
 
 
 def test_run_review_writes_log_and_detects_block(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     fake_session(mocker, sut)
     log = tmp_path / "logs"
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=log, timeout=5)
@@ -704,8 +711,7 @@ def test_run_review_writes_log_and_detects_block(sut, tmp_path, mocker):
 
 
 def test_run_review_reports_a_skipped_session(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     mocker.patch.object(
         sut.subprocess,
         "Popen",
@@ -717,8 +723,7 @@ def test_run_review_reports_a_skipped_session(sut, tmp_path, mocker):
 
 
 def test_run_review_dispatches_to_the_selected_runner(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     proc = fake_session(mocker, sut)
     sut.run_review(
         make_candidate(sut),
@@ -737,8 +742,7 @@ def test_run_review_dispatches_to_the_selected_runner(sut, tmp_path, mocker):
 
 
 def test_run_review_kills_the_group_and_records_a_timeout(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     killpg = mocker.patch.object(sut.os, "killpg")
     popen = fake_session(mocker, sut, pid=4242)
     popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
@@ -751,8 +755,7 @@ def test_run_review_kills_the_group_and_records_a_timeout(sut, tmp_path, mocker)
 
 
 def test_run_review_records_the_timeout_when_the_group_is_already_gone(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     mocker.patch.object(sut.os, "killpg", side_effect=ProcessLookupError)
     popen = fake_session(mocker, sut)
     popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
@@ -790,8 +793,7 @@ def test_workspace_state_raises_when_git_fails(sut, tmp_path, fake_subprocess, f
 
 
 def test_run_review_keeps_a_checkout_that_was_already_dirty(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut, {"dirty src/a.c"}, {"dirty src/a.c"})
+    patch_checkout(mocker, sut, {"dirty src/a.c"}, {"dirty src/a.c"})
     fake_session(mocker, sut)
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
     assert outcome.ok is True
@@ -799,8 +801,7 @@ def test_run_review_keeps_a_checkout_that_was_already_dirty(sut, tmp_path, mocke
 
 
 def test_run_review_fails_on_a_path_the_session_left_behind(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut, {"dirty src/a.c"}, {"dirty src/a.c", "dirty planted.py"})
+    patch_checkout(mocker, sut, {"dirty src/a.c"}, {"dirty src/a.c", "dirty planted.py"})
     fake_session(mocker, sut)
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
     assert outcome.ok is False
@@ -809,8 +810,7 @@ def test_run_review_fails_on_a_path_the_session_left_behind(sut, tmp_path, mocke
 
 
 def test_run_review_fails_on_a_worktree_the_session_left_behind(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut, set(), {"worktree /tmp/os-autoinst-openQA-1"})
+    patch_checkout(mocker, sut, set(), {"worktree /tmp/os-autoinst-openQA-1"})
     popen = fake_session(mocker, sut)
     popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
     outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
@@ -1038,6 +1038,89 @@ def test_facts_from_node_carries_the_diff_size(sut):
     assert facts.changed_lines == 42
 
 
+def test_create_worktree_adds_a_detached_worktree_at_the_fetched_head(sut, tmp_path, fake_subprocess):
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "add"], stdout="")
+    cand = sut.Candidate("os-autoinst/openQA", 7, "A change", "okurz", "2026-01-01T00:00:00Z")
+    path = sut.create_worktree(tmp_path, cand)
+    assert path == Path("/tmp/os-autoinst-openQA-7")
+    assert fake_subprocess.commands(["git", "-C", str(tmp_path), "worktree", "add"])[0][-2:] == [
+        str(path),
+        "FETCH_HEAD",
+    ]
+
+
+def test_create_worktree_clears_a_leftover_path_first(sut, tmp_path, fake_subprocess, mocker):
+    stale = tmp_path / "os-autoinst-openQA-7"
+    stale.mkdir()
+    cand = sut.Candidate("os-autoinst/openQA", 7, "A change", "okurz", "2026-01-01T00:00:00Z")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree"], stdout="")
+    remove = mocker.patch.object(sut, "remove_worktree")
+    sut.create_worktree(tmp_path, cand, root=tmp_path)
+    remove.assert_called_once_with(tmp_path, stale)
+
+
+def test_create_worktree_reports_a_git_failure(sut, tmp_path, fake_subprocess):
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "add"], stderr="no such ref", returncode=128)
+    cand = sut.Candidate("os-autoinst/openQA", 7, "A change", "okurz", "2026-01-01T00:00:00Z")
+    with pytest.raises(RuntimeError, match="cannot create a worktree for #7: no such ref"):
+        sut.create_worktree(tmp_path, cand)
+
+
+def test_remove_worktree_unregisters_and_deletes_the_directory(sut, tmp_path, fake_subprocess):
+    path = tmp_path / "os-autoinst-openQA-7"
+    path.mkdir()
+    (path / "planted.py").write_text("x\n", encoding="utf-8")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "remove"], stdout="")
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree", "prune"], stdout="")
+    sut.remove_worktree(tmp_path, path)
+    assert fake_subprocess.commands(["git", "-C", str(tmp_path), "worktree", "remove"])[0][:6] == [
+        "git",
+        "-C",
+        str(tmp_path),
+        "worktree",
+        "remove",
+        "--force",
+    ]
+    assert not path.exists()
+
+
+def test_remove_worktree_tolerates_a_path_that_is_already_gone(sut, tmp_path, fake_subprocess):
+    fake_subprocess.on(["git", "-C", str(tmp_path), "worktree"], stdout="")
+    sut.remove_worktree(tmp_path, tmp_path / "gone")
+    assert not (tmp_path / "gone").exists()
+
+
+def test_run_review_hands_the_worktree_to_the_session(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    popen = fake_session(mocker, sut)
+    sut.run_review(make_candidate(sut, number=1), tmp_path, dry_run=True, log_dir=tmp_path, timeout=5)
+    assert popen.call_args.kwargs["env"]["REVIEW_BOT_WORKTREE"] == "/tmp/os-autoinst-openQA-1"
+
+
+def test_run_review_removes_the_worktree_after_the_session(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    fake_session(mocker, sut)
+    remove = mocker.patch.object(sut, "remove_worktree")
+    sut.run_review(make_candidate(sut, number=1), tmp_path, dry_run=True, log_dir=tmp_path, timeout=5)
+    remove.assert_called_once_with(tmp_path, Path("/tmp/os-autoinst-openQA-1"))
+
+
+def test_run_review_removes_the_worktree_after_a_timeout(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    mocker.patch.object(sut.os, "killpg")
+    popen = fake_session(mocker, sut)
+    popen.return_value.wait.side_effect = [subprocess.TimeoutExpired(["pi"], 5), 0]
+    remove = mocker.patch.object(sut, "remove_worktree")
+    sut.run_review(make_candidate(sut, number=1), tmp_path, dry_run=True, log_dir=tmp_path, timeout=5)
+    remove.assert_called_once_with(tmp_path, Path("/tmp/os-autoinst-openQA-1"))
+
+
+def test_runner_env_carries_the_worktree_only_when_given(sut, tmp_path):
+    assert "REVIEW_BOT_WORKTREE" not in sut.runner_env(dry_run=True, out_dir=tmp_path)
+    env = sut.runner_env(dry_run=True, out_dir=tmp_path, worktree=tmp_path / "wt")
+    assert env["REVIEW_BOT_WORKTREE"] == str(tmp_path / "wt")
+
+
 def test_main_requires_a_scope(sut, mocker, capsys):
     mocker.patch.object(sut, "infer_owner", return_value="")
     assert sut.main([]) == 2
@@ -1168,8 +1251,7 @@ def test_runner_env_keeps_the_write_gate_closed_for_dry_runs(sut, monkeypatch, t
 
 
 def test_run_review_passes_post_env_only_for_live_runs(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     proc = fake_session(mocker, sut)
     sut.run_review(make_candidate(sut), tmp_path, dry_run=True, log_dir=tmp_path, timeout=5)
     assert "REVIEW_BOT_POST" not in proc.call_args.kwargs["env"]
@@ -1523,8 +1605,7 @@ def test_runner_env_keeps_the_shell_and_model_settings(sut, monkeypatch, tmp_pat
 
 
 def test_run_review_points_the_report_at_the_log_dir(sut, tmp_path, mocker):
-    mocker.patch.object(sut, "fetch_pr_head")
-    patch_workspace(mocker, sut)
+    patch_checkout(mocker, sut)
     proc = fake_session(mocker, sut)
     cand = make_candidate(sut)
     sut.run_review(cand, tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
