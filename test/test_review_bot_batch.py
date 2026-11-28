@@ -466,7 +466,7 @@ def test_review_command_pi_is_default_and_forwards_model_and_extra_args(sut, tmp
         "pi",
         "--no-mcp",
         "-p",
-        "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --post",
+        "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --post --no-test-run",
     ]
     assert sut.review_command(cand, tmp_path, dry_run=True, model="provider/model", extra_args=["--verbose"]) == [
         "pi",
@@ -475,7 +475,7 @@ def test_review_command_pi_is_default_and_forwards_model_and_extra_args(sut, tmp
         "provider/model",
         "--verbose",
         "-p",
-        "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --dry-run",
+        "/review-as-bot https://github.com/os-autoinst/openQA/pull/7 --dry-run --no-test-run",
     ]
 
 
@@ -498,7 +498,7 @@ def test_review_command_opencode_uses_command_flag_and_bare_prompt(sut, tmp_path
         "google/gemini-3-flash-preview",
         "--command",
         "review-as-bot",
-        "https://github.com/os-autoinst/openQA/pull/7 --dry-run",
+        "https://github.com/os-autoinst/openQA/pull/7 --dry-run --no-test-run",
     ]
 
 
@@ -512,16 +512,25 @@ def test_review_command_opencode_without_auto_or_model_keeps_flags_absent(sut, t
         str(tmp_path),
         "--command",
         "review-as-bot",
-        "https://github.com/os-autoinst/openQA/pull/7 --post",
+        "https://github.com/os-autoinst/openQA/pull/7 --post --no-test-run",
     ]
 
 
 def test_review_command_comment_only_appends_comment_flag(sut, tmp_path):
     cand = make_candidate(sut, number=7)
-    assert sut.review_command(cand, tmp_path, dry_run=False, comment_only=True)[-1].endswith("--post --comment")
-    assert sut.review_command(cand, tmp_path, runner="opencode", dry_run=True, comment_only=True)[-1].endswith(
-        "--dry-run --comment"
+    assert sut.review_command(cand, tmp_path, dry_run=False, comment_only=True)[-1].endswith(
+        "--post --comment --no-test-run"
     )
+    assert sut.review_command(cand, tmp_path, runner="opencode", dry_run=True, comment_only=True)[-1].endswith(
+        "--dry-run --comment --no-test-run"
+    )
+
+
+def test_review_command_never_lets_a_session_run_pr_code(sut, tmp_path):
+    cand = make_candidate(sut, number=7)
+    for runner in ("pi", "opencode"):
+        for dry_run in (True, False):
+            assert sut.review_command(cand, tmp_path, runner=runner, dry_run=dry_run)[-1].endswith("--no-test-run")
 
 
 @pytest.mark.parametrize(

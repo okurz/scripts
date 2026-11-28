@@ -682,7 +682,9 @@ def review_command(
 ) -> list[str]:
     """Build the nested review invocation for one PR with the selected runner."""
     mode = "--dry-run" if dry_run else "--post"
+    # The unattended session runs no command from the PR: the diff decides, never an execution.
     suffix = " --comment" if comment_only else ""
+    suffix += " --no-test-run"
     extra = extra_args or []
     if runner == "opencode":
         flags = [*(["--auto"] if auto else []), *(["-m", model] if model else []), *extra]
