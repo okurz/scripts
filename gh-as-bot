@@ -4,9 +4,20 @@ set -eu
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/review-assistant"
 OS_AUTOINST_ENV="$CONF_DIR/write.env"
 CLASSIC_ENV="$CONF_DIR/write-classic-public_repo.env"
+READ_TOKEN_FILE="$CONF_DIR/read-token"
+MODE="${GH_AS_BOT_MODE:-write}"
+
+case "$MODE" in
+    read|write) ;;
+    *)
+        echo "gh-as-bot: unknown GH_AS_BOT_MODE: $MODE (want read or write)" >&2
+        exit 1
+        ;;
+esac
 
 # The write gate lives in this wrapper, not in an agent harness, so pi, opencode and a human shell
-# all hit the same wall. Reads pass; anything that changes forge state needs REVIEW_BOT_POST=1.
+# all hit the same wall. Reads pass; anything that changes forge state needs REVIEW_BOT_POST=1, and
+# a sandboxed session sets GH_AS_BOT_MODE=read so its read token cannot write even with that flag.
 is_write() {
     case "${1:-}" in
         api)
@@ -96,9 +107,31 @@ is_write() {
     return 0
 }
 
-if [ "${REVIEW_BOT_POST:-}" != "1" ] && is_write "$@"; then
-    echo "gh-as-bot: write refused ($*): set REVIEW_BOT_POST=1 to allow bot writes" >&2
-    exit 1
+if is_write "$@"; then
+    if [ "$MODE" = "read" ]; then
+        echo "gh-as-bot: write refused ($*): GH_AS_BOT_MODE=read allows reads only" >&2
+        exit 1
+    fi
+    if [ "${REVIEW_BOT_POST:-}" != "1" ]; then
+        echo "gh-as-bot: write refused ($*): set REVIEW_BOT_POST=1 to allow bot writes" >&2
+        exit 1
+    fi
+fi
+
+if [ "$MODE" = "read" ]; then
+    env_file="$READ_TOKEN_FILE"
+    if [ ! -r "$env_file" ]; then
+        echo "gh-as-bot: read token not found or not readable: $env_file" >&2
+        exit 1
+    fi
+    TOKEN="$(tr -d '\r\n' < "$env_file")"
+    case "$TOKEN" in
+        ""|*[[:space:]=]*)
+            echo "gh-as-bot: $env_file must hold a bare token and nothing else" >&2
+            exit 1
+            ;;
+    esac
+    exec env GH_TOKEN="$TOKEN" gh "$@"
 fi
 
 # Resolve target repository from arguments (e.g. -R owner/repo, owner/repo#PR, or full GitHub URL)

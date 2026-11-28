@@ -79,31 +79,35 @@ def fake_forge(tmp_path):
     bindir.mkdir()
     for name in ("gh", "glab"):
         script = bindir / name
-        script.write_text('#!/bin/sh\necho "FAKE-EXECUTED $*"\n')
+        script.write_text('#!/bin/sh\necho "FAKE-EXECUTED $* TOKEN=${GH_TOKEN:-}"\n')
         script.chmod(0o755)
     conf = tmp_path / "config" / "review-assistant"
     conf.mkdir(parents=True)
-    (conf / "write.env").write_text("REVIEW_ASSISTANT_GH_TOKEN=fake\n")
-    (conf / "write-classic-public_repo.env").write_text("REVIEW_ASSISTANT_GH_TOKEN=fake\n")
+    (conf / "write.env").write_text("REVIEW_ASSISTANT_GH_TOKEN=write-fake\n")
+    (conf / "write-classic-public_repo.env").write_text("REVIEW_ASSISTANT_GH_TOKEN=classic-fake\n")
     (conf / "gitlab-suse-de.env").write_text("REVIEW_ASSISTANT_GITLAB_TOKEN=fake\n")
+    (conf / "read-token").write_text("read-fake\n")
     return tmp_path
 
 
-def runner_env(tmp_path, post):
+def runner_env(tmp_path, post, mode=""):
     env = dict(os.environ)
     env["PATH"] = str(tmp_path / "bin") + os.pathsep + env["PATH"]
     env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
     env.pop("REVIEW_BOT_POST", None)
+    env.pop("GH_AS_BOT_MODE", None)
     if post:
         env["REVIEW_BOT_POST"] = "1"
+    if mode:
+        env["GH_AS_BOT_MODE"] = mode
     return env
 
 
-def run_wrapper(tool, args, tmp_path, post):
+def run_wrapper(tool, args, tmp_path, post, mode=""):
     return subprocess.run(
         [str(ROOT / tool), *args],
         cwd=str(tmp_path),
-        env=runner_env(tmp_path, post),
+        env=runner_env(tmp_path, post, mode),
         capture_output=True,
         text=True,
         check=False,
@@ -152,3 +156,49 @@ def test_glab_every_call_passes_with_post(args, fake_forge):
     res = run_wrapper("glab-as-bot", args, fake_forge, post=True)
     assert res.returncode == 0
     assert "FAKE-EXECUTED" in res.stdout
+
+
+@pytest.mark.parametrize("args", GH_READS)
+@pytest.mark.parametrize("post", [False, True])
+def test_gh_read_mode_allows_reads(args, post, fake_forge):
+    res = run_wrapper("gh-as-bot", args, fake_forge, post=post, mode="read")
+    assert res.returncode == 0
+    assert "FAKE-EXECUTED" in res.stdout
+    assert "TOKEN=read-fake" in res.stdout
+
+
+@pytest.mark.parametrize("args", GH_WRITES)
+@pytest.mark.parametrize("post", [False, True])
+def test_gh_read_mode_refuses_writes_even_with_post(args, post, fake_forge):
+    res = run_wrapper("gh-as-bot", args, fake_forge, post=post, mode="read")
+    assert res.returncode != 0
+    assert "GH_AS_BOT_MODE=read" in res.stderr
+    assert "FAKE-EXECUTED" not in res.stdout
+
+
+def test_gh_write_mode_is_the_default(fake_forge):
+    res = run_wrapper("gh-as-bot", ["pr", "view", "1", "-R", "os-autoinst/openQA"], fake_forge, post=False)
+    assert "TOKEN=write-fake" in res.stdout
+
+
+def test_gh_unknown_mode_is_refused(fake_forge):
+    res = run_wrapper("gh-as-bot", ["pr", "view", "1"], fake_forge, post=False, mode="readonly")
+    assert res.returncode != 0
+    assert "unknown GH_AS_BOT_MODE" in res.stderr
+    assert "FAKE-EXECUTED" not in res.stdout
+
+
+def test_gh_read_mode_needs_the_read_token(fake_forge):
+    (fake_forge / "config" / "review-assistant" / "read-token").unlink()
+    res = run_wrapper("gh-as-bot", ["pr", "view", "1"], fake_forge, post=True, mode="read")
+    assert res.returncode != 0
+    assert "read token not found" in res.stderr
+
+
+@pytest.mark.parametrize("content", ["", "REVIEW_ASSISTANT_GH_TOKEN=x\n", "two words\n"])
+def test_gh_read_mode_rejects_a_malformed_read_token(content, fake_forge):
+    (fake_forge / "config" / "review-assistant" / "read-token").write_text(content)
+    res = run_wrapper("gh-as-bot", ["pr", "view", "1"], fake_forge, post=True, mode="read")
+    assert res.returncode != 0
+    assert "must hold a bare token" in res.stderr
+    assert "FAKE-EXECUTED" not in res.stdout
