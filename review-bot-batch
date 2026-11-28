@@ -18,7 +18,8 @@ instead of the caller's. Posting is the default; ``--dry-run``
 prints each draft instead and leaves ``REVIEW_BOT_POST`` unset so the as-bot wrappers refuse
 writes. ``--watch --interval N`` repeats the cycle and gives each cycle
 its own log directory; ``--shard i/n`` restricts a batch to one residue class of PR numbers so
-parallel batches cannot pick the same PR. A failing PR is reported and the batch continues.
+parallel batches cannot pick the same PR. A session that leaves a new dirty path or a worktree
+behind fails its PR. A failing PR is reported and the batch continues.
 """
 
 from __future__ import annotations
@@ -185,6 +186,7 @@ class ReviewOutcome:
     ok: bool
     skipped: bool
     log: Path
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -754,6 +756,19 @@ def run_session(
         return proc.returncode, True
 
 
+def workspace_state(checkout: Path) -> set[str]:
+    """Return the checkout's dirty paths and registered worktrees, to compare around a session."""
+    status = run(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"])
+    trees = run(["git", "-C", str(checkout), "worktree", "list", "--porcelain"])
+    if status.returncode != 0 or trees.returncode != 0:
+        detail = (status.stderr or trees.stderr).strip()
+        msg = f"cannot read the workspace state of {checkout}: {detail}"
+        raise RuntimeError(msg)
+    dirty = {f"dirty {line[3:].strip()}" for line in status.stdout.splitlines() if line.strip()}
+    trees_left = {f"worktree {line[9:].strip()}" for line in trees.stdout.splitlines() if line.startswith("worktree ")}
+    return dirty | trees_left
+
+
 def run_review(
     cand: Candidate,
     checkout: Path,
@@ -769,6 +784,7 @@ def run_review(
 ) -> ReviewOutcome:
     """Run one review session and tee its output to a log."""
     fetch_pr_head(checkout, cand.number)
+    before = workspace_state(checkout)
     log_dir.mkdir(parents=True, exist_ok=True)
     log = log_dir / f"{cand.slug}.log"
     cmd = review_command(
@@ -790,12 +806,16 @@ def run_review(
             stdout=handle,
             timeout=timeout,
         )
+    changed = sorted(workspace_state(checkout) - before)
+    reason = f"workspace changed: {', '.join(changed)}" if changed else ""
     if timed_out:
         with log.open("a", encoding="utf-8") as handle:
             handle.write(f"\n--- REVIEW FAILED (timeout after {timeout:.0f}s) ---\n")
-        return ReviewOutcome(ok=False, skipped=False, log=log)
+        return ReviewOutcome(ok=False, skipped=False, log=log, reason=reason)
     output = log.read_text(encoding="utf-8", errors="replace")
-    return ReviewOutcome(ok=review_succeeded(returncode, output), skipped=review_skipped(output), log=log)
+    ok = review_succeeded(returncode, output) and not changed
+    skipped = review_skipped(output) and not changed
+    return ReviewOutcome(ok=ok, skipped=skipped, log=log, reason=reason)
 
 
 def pause(seconds: float) -> None:
@@ -949,7 +969,10 @@ def review_candidate(
         record_skip(cache / SKIP_LEDGER, cand, state, skips)
     if not args.dry_run:
         record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name)
-    ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run)
+    if outcome.reason:
+        ok, reason = False, outcome.reason
+    else:
+        ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run)
     status = "skip" if outcome.skipped else ("ok" if ok else "FAILED")
     detail = f"  {reason}" if reason else ""
     print(f"{status}  {cand.repo}#{cand.number}  {label}  log={outcome.log}{detail}", file=sys.stderr)
