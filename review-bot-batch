@@ -19,7 +19,9 @@ prints each draft instead and leaves ``REVIEW_BOT_POST`` unset so the as-bot wra
 writes. ``--watch --interval N`` repeats the cycle and gives each cycle
 its own log directory; ``--shard i/n`` restricts a batch to one residue class of PR numbers so
 parallel batches cannot pick the same PR. A session that leaves a new dirty path or a worktree
-behind fails its PR. A failing PR is reported and the batch continues.
+behind fails its PR. A PR reviewed ``10`` times in 24 h or carrying more than 20 000 changed lines is
+skipped as ``quota``, and a global 100 in 24 h stops the cycle. A failing PR is reported and the
+batch continues.
 """
 
 from __future__ import annotations
@@ -76,6 +78,10 @@ WAIT_COLUMNS_V2 = 7
 WAIT_COLUMNS_V1 = 6
 WAIT_RETENTION_DAYS = 7
 MAX_WAIT_ROWS = 5000
+QUOTA_WINDOW_HOURS = 24
+QUOTA_PER_PR = 10
+QUOTA_GLOBAL = 100
+MAX_CHANGED_LINES = 20_000
 CONFIRM_ATTEMPTS = 3
 CONFIRM_WAITS_S = (2.0, 5.0)
 FRESH_DAYS = 14
@@ -88,7 +94,7 @@ CENSUS_QUERY = """query($q: String!, $cursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $cursor) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      number title isDraft createdAt updatedAt headRefOid
+      number title isDraft createdAt updatedAt headRefOid additions deletions
       repository { nameWithOwner }
       author { login }
       commits(last: 1) { nodes { commit { committedDate } } }
@@ -154,6 +160,13 @@ class PrFacts:
     is_draft: bool = False
     bot_reviews: tuple[BotReview, ...] = ()
     human_reviewers: int = 0
+    additions: int = 0
+    deletions: int = 0
+
+    @property
+    def changed_lines(self) -> int:
+        """How many lines the PR adds and removes, the diff size the quota caps."""
+        return self.additions + self.deletions
 
     @property
     def candidate(self) -> Candidate:
@@ -270,6 +283,8 @@ def facts_from_node(node: dict[str, Any], login: str) -> PrFacts:
             if who == login
         ),
         human_reviewers=len({who for who in logins if who not in {login, author} and not who.endswith("[bot]")}),
+        additions=int(node.get("additions") or 0),
+        deletions=int(node.get("deletions") or 0),
     )
 
 
@@ -317,6 +332,44 @@ def stamp_now() -> str:
 def stamp_days_ago(days: int) -> str:
     """Return the UTC stamp ``days`` before now."""
     return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stamp_hours_ago(hours: int) -> str:
+    """Return the UTC stamp ``hours`` before now."""
+    return (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def review_counts(path: Path, *, hours: int = QUOTA_WINDOW_HOURS) -> tuple[dict[tuple[str, int], int], int]:
+    """Count the reviews of the last ``hours`` per PR and in total, from the latency ledger."""
+    cutoff = stamp_hours_ago(hours)
+    counts: dict[tuple[str, int], int] = {}
+    total = 0
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return counts, total
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split(",")
+        if len(fields) not in {WAIT_COLUMNS_V1, WAIT_COLUMNS_V2} or fields[0] < cutoff:
+            continue
+        try:
+            key = (fields[1], int(fields[2]))
+        except ValueError:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        total += 1
+    return counts, total
+
+
+def quota_reason(counts: dict[tuple[str, int], int], cand: Candidate, changed_lines: int) -> str:
+    """Return why this PR must wait for the window to pass, or an empty string."""
+    if counts.get((cand.repo, cand.number), 0) >= QUOTA_PER_PR:
+        return f"{QUOTA_PER_PR} reviews in {QUOTA_WINDOW_HOURS}h"
+    if changed_lines > MAX_CHANGED_LINES:
+        return f"diff {changed_lines} lines > {MAX_CHANGED_LINES}"
+    return ""
 
 
 def wait_seconds(owed_since: str, *, now: str = "") -> float:
@@ -996,8 +1049,25 @@ def review_selected(
     checkouts = discover_checkouts(roots)
     log_dir = Path(args.log_dir).expanduser() if args.log_dir else cache / "logs"
     states = {(facts.repo, facts.number): facts.state for facts in found}
+    facts_by_pr = {(facts.repo, facts.number): facts for facts in found}
+    counts, reviewed = review_counts(cache / WAITS_FILE)
+    authors = {(facts.repo, facts.number): facts.author for facts in found}
+    per_author: dict[str, int] = {}
+    for key, n in counts.items():
+        author = authors.get(key, "unknown")
+        per_author[author] = per_author.get(author, 0) + n
+    for author, n in sorted(per_author.items()):
+        print(f"quota  author {author}  {n} review(s) in {QUOTA_WINDOW_HOURS}h", file=sys.stderr)
     failures = 0
     for cand in selected:
+        if reviewed >= QUOTA_GLOBAL:
+            print(f"stop  global quota {QUOTA_GLOBAL} reviews in {QUOTA_WINDOW_HOURS}h reached", file=sys.stderr)
+            break
+        facts = facts_by_pr.get((cand.repo, cand.number))
+        reason = quota_reason(counts, cand, facts.changed_lines if facts else 0)
+        if reason:
+            print(f"skip  {cand.repo}#{cand.number}  quota  {reason}", file=sys.stderr)
+            continue
         if not review_candidate(
             cand,
             states[cand.repo, cand.number],
@@ -1010,6 +1080,7 @@ def review_selected(
             cache=cache,
         ):
             failures += 1
+        reviewed += 1
     return failures
 
 

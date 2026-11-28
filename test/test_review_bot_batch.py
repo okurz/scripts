@@ -923,6 +923,121 @@ def patch_cycle(sut, mocker, facts, *, checkouts=None):
         mocker.patch.object(sut, "discover_checkouts", return_value=checkouts)
 
 
+def ledger_row(sut, *, stamp=None, repo="os-autoinst/openQA", number=1, cls="C1"):
+    return f"{stamp or sut.stamp_now()},{repo},{number},cycle-1,{cls},2026-11-15T00:00:00Z,60"
+
+
+def write_ledger(sut, cache, rows):
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / sut.WAITS_FILE).write_text("\n".join([sut.WAIT_HEADER, *rows]) + "\n", encoding="utf-8")
+
+
+def review_one(sut, mocker, tmp_path, facts, *, extra=()):
+    """Drive one cycle over a single census fact and return the run_review mock and the stderr."""
+    patch_cycle(sut, mocker, [facts], checkouts={"os-autoinst/openQA": tmp_path})
+    mocker.patch.object(sut, "pause")
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut))
+    run_review = mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, log="/log/1"))
+    sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs"), *extra])
+    return run_review
+
+
+def test_review_counts_reads_the_window_from_the_ledger(sut, tmp_path):
+    path = tmp_path / sut.WAITS_FILE
+    path.write_text(
+        "\n".join([
+            sut.WAIT_HEADER,
+            ledger_row(sut, number=1),
+            ledger_row(sut, number=1),
+            ledger_row(sut, number=2),
+            ledger_row(sut, number=3, stamp="2020-01-01T00:00:00Z"),
+            "junk",
+            f"{sut.stamp_now()},os-autoinst/openQA,not-a-number,cycle-1,C1,2026-11-15T00:00:00Z,60",
+            "",
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+    counts, total = sut.review_counts(path)
+    assert counts == {("os-autoinst/openQA", 1): 2, ("os-autoinst/openQA", 2): 1}
+    assert total == 3
+
+
+def test_review_counts_tolerates_a_missing_ledger(sut, tmp_path):
+    assert sut.review_counts(tmp_path / "absent.csv") == ({}, 0)
+
+
+def test_main_reviews_a_pr_just_below_the_per_pr_cap(sut, tmp_path, mocker, cache):
+    write_ledger(sut, cache, [ledger_row(sut, number=1) for _ in range(sut.QUOTA_PER_PR - 1)])
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    assert run_review.call_count == 1
+
+
+def test_main_skips_a_pr_at_the_per_pr_cap(sut, tmp_path, mocker, cache, capsys):
+    write_ledger(sut, cache, [ledger_row(sut, number=1) for _ in range(sut.QUOTA_PER_PR)])
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    err = capsys.readouterr().err
+    assert run_review.call_count == 0
+    assert "skip  os-autoinst/openQA#1  quota  10 reviews in 24h" in err
+
+
+def test_main_does_not_count_rows_outside_the_window(sut, tmp_path, mocker, cache):
+    write_ledger(sut, cache, [ledger_row(sut, stamp="2020-01-01T00:00:00Z") for _ in range(sut.QUOTA_PER_PR)])
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    assert run_review.call_count == 1
+
+
+def test_main_does_not_let_recheck_bypass_the_cap(sut, tmp_path, mocker, cache, capsys):
+    write_ledger(sut, cache, [ledger_row(sut) for _ in range(sut.QUOTA_PER_PR)])
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1), extra=("--recheck",))
+    assert run_review.call_count == 0
+    assert "quota" in capsys.readouterr().err
+
+
+def test_main_stops_the_cycle_at_the_global_cap(sut, tmp_path, mocker, cache, capsys):
+    rows = [ledger_row(sut, number=n) for n in range(1000, 1000 + sut.QUOTA_GLOBAL)]
+    write_ledger(sut, cache, rows)
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    err = capsys.readouterr().err
+    assert run_review.call_count == 0
+    assert "stop  global quota 100 reviews in 24h reached" in err
+
+
+def test_main_reviews_a_pr_at_the_changed_lines_cap(sut, tmp_path, mocker):
+    facts = make_facts(sut, number=1)
+    facts = sut.PrFacts(**{**facts.__dict__, "additions": 10_000, "deletions": 10_000})
+    run_review = review_one(sut, mocker, tmp_path, facts)
+    assert run_review.call_count == 1
+
+
+def test_main_skips_a_pr_over_the_changed_lines_cap(sut, tmp_path, mocker, capsys):
+    facts = make_facts(sut, number=1)
+    facts = sut.PrFacts(**{**facts.__dict__, "additions": 20_000, "deletions": 1})
+    run_review = review_one(sut, mocker, tmp_path, facts)
+    err = capsys.readouterr().err
+    assert run_review.call_count == 0
+    assert "skip  os-autoinst/openQA#1  quota  diff 20001 lines > 20000" in err
+
+
+def test_main_logs_the_per_author_counts(sut, tmp_path, mocker, cache, capsys):
+    write_ledger(sut, cache, [ledger_row(sut, number=1)])
+    review_one(sut, mocker, tmp_path, make_facts(sut, number=1, author="okurz"))
+    assert "quota  author okurz  1 review(s) in 24h" in capsys.readouterr().err
+
+
+def test_facts_from_node_carries_the_diff_size(sut):
+    facts = sut.facts_from_node(
+        {
+            "number": 1,
+            "repository": {"nameWithOwner": "os-autoinst/openQA"},
+            "additions": 30,
+            "deletions": 12,
+        },
+        "bot",
+    )
+    assert facts.changed_lines == 42
+
+
 def test_main_requires_a_scope(sut, mocker, capsys):
     mocker.patch.object(sut, "infer_owner", return_value="")
     assert sut.main([]) == 2
