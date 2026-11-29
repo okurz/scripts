@@ -187,6 +187,12 @@ max-complexity = 9
 "pi-review-bwrap" = [
     "S606",     # S606: the wrapper execs the builder without a shell
 ]
+"review-quality" = [
+    "PLR0913",  # the report writer takes the frozen sample, both arms, the judge answers and the models
+    "PLR0917",
+    "S311",     # a seeded label coin is not a security decision
+    "T201",
+]
 "gh-pr-triage" = ["T201"]
 "osc-list-all-unresolvables" = ["T201"]
 "git-worktree-audit" = ["T201"]
