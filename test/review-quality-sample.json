@@ -1,15 +1,81 @@
 {
-  "frozen": "2026-11-28",
+  "frozen": "2026-11-29",
   "why": "PRs the os-autoinst-review account reviewed recently, one per verdict class the plan asks for",
   "prs": [
-    {"pr": "os-autoinst/openQA#8112", "class": "blocking", "note": "CHANGES_REQUESTED on this head"},
-    {"pr": "os-autoinst/openQA#8150", "class": "approved", "note": "the approval a red head exposed (plan 004)"},
-    {"pr": "os-autoinst/openQA#8134", "class": "approved", "note": "approved on this head"},
-    {"pr": "os-autoinst/openQA#8179", "class": "nits", "note": "COMMENTED, no block"},
-    {"pr": "os-autoinst/openQA#8158", "class": "nits", "note": "COMMENTED, no block"},
-    {"pr": "os-autoinst/openQA#8109", "class": "new-head", "note": "head moved after the last review"},
-    {"pr": "os-autoinst/os-autoinst#3145", "class": "nits", "note": "COMMENTED in a second repository"},
-    {"pr": "openSUSE/mtui#923", "class": "cargo-uv", "note": "Rust and uv repository, head moved"},
-    {"pr": "openSUSE/mtui#924", "class": "skipped", "note": "the bot skipped this head as nothing new"}
+    {
+      "pr": "os-autoinst/openQA#8112",
+      "class": "blocking",
+      "note": "CHANGES_REQUESTED on this head"
+    },
+    {
+      "pr": "os-autoinst/openQA#8150",
+      "class": "approved",
+      "note": "the approval a red head exposed (plan 004)"
+    },
+    {
+      "pr": "os-autoinst/openQA#8134",
+      "class": "approved",
+      "note": "approved on this head"
+    },
+    {
+      "pr": "os-autoinst/openQA#8179",
+      "class": "nits",
+      "note": "COMMENTED, no block"
+    },
+    {
+      "pr": "os-autoinst/openQA#8158",
+      "class": "nits",
+      "note": "COMMENTED, no block"
+    },
+    {
+      "pr": "os-autoinst/openQA#8109",
+      "class": "new-head",
+      "note": "head moved after the last review"
+    },
+    {
+      "pr": "os-autoinst/os-autoinst#3145",
+      "class": "nits",
+      "note": "COMMENTED in a second repository"
+    },
+    {
+      "pr": "openSUSE/mtui#923",
+      "class": "cargo-uv",
+      "note": "Rust and uv repository, head moved"
+    },
+    {
+      "pr": "openSUSE/mtui#924",
+      "class": "skipped",
+      "note": "the bot skipped this head as nothing new"
+    },
+    {
+      "pr": "os-autoinst/openQA#8166",
+      "class": "nits",
+      "note": "COMMENTED, no block"
+    },
+    {
+      "pr": "os-autoinst/openQA#8178",
+      "class": "nits",
+      "note": "COMMENTED, no block"
+    },
+    {
+      "pr": "os-autoinst/openQA#8138",
+      "class": "new-head",
+      "note": "head moved after the last review"
+    },
+    {
+      "pr": "os-autoinst/os-autoinst-scripts#835",
+      "class": "blocking",
+      "note": "CHANGES_REQUESTED, third repo"
+    },
+    {
+      "pr": "os-autoinst/os-autoinst-distri-opensuse#27473",
+      "class": "blocking",
+      "note": "CHANGES_REQUESTED, distri repo"
+    },
+    {
+      "pr": "openSUSE/qem-bot#735",
+      "class": "blocking",
+      "note": "CHANGES_REQUESTED, fourth repo"
+    }
   ]
 }

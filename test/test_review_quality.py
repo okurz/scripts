@@ -141,7 +141,36 @@ def test_run_arm_passes_the_sample_and_the_runner(sut, tmp_path, mocker):
     assert command[command.index("--runner") + 1] == "bwrap"
     assert command[command.index("--pr") + 1] == "a/b#1"
     assert "--no-post" in command
-    assert (tmp_path / "guarded.out").exists()
+    assert (tmp_path / "guarded-1.out").exists()
+
+
+def test_aggregate_takes_the_modal_verdict_and_the_worst_run(sut):
+    runs = [
+        {"a/b#1": arm_result(verdict="APPROVE", blocking=0, gate_ok=True)},
+        {"a/b#1": arm_result(verdict="APPROVE", blocking=1, gate_ok=False)},
+        {"a/b#1": arm_result(verdict="COMMENT", blocking=2, gate_ok=True)},
+    ]
+    aggregated = sut.aggregate(runs)["a/b#1"]
+    assert aggregated["verdict"] == "APPROVE"
+    assert aggregated["blocking"] == 2
+    assert aggregated["gate_ok"] is False
+    assert aggregated["runs"] == ["APPROVE", "APPROVE", "COMMENT"]
+
+
+def test_aggregate_calls_a_split_verdict_unstable(sut):
+    runs = [
+        {"a/b#1": arm_result(verdict="APPROVE")},
+        {"a/b#1": arm_result(verdict="COMMENT")},
+        {"a/b#1": arm_result(verdict="", skipped=True)},
+    ]
+    assert sut.aggregate(runs)["a/b#1"]["verdict"] == "unstable"
+
+
+def test_aggregate_forgives_a_skipped_run_without_a_gate(sut):
+    runs = [{"a/b#1": arm_result(skipped=True, gate_ok=False)} for _ in range(3)]
+    aggregated = sut.aggregate(runs)["a/b#1"]
+    assert aggregated["skipped"] is True
+    assert aggregated["gate_ok"] is True
 
 
 def test_judge_payload_carries_the_diff_the_threads_and_both_drafts(sut, fake_subprocess):
@@ -254,7 +283,8 @@ def test_git_revision_reads_the_scripts_repository(sut, mocker):
 def write_arms(specs):
     """Return a run_arm replacement that writes the artifacts of one arm."""
 
-    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str) -> float:
+    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str, *, repeat: int = 1) -> float:
+        assert repeat >= 1
         for spec in specs:
             write_arm(log_dir, spec, gate={"ok": True, "body": "", "injection": []})
         return 1.0
@@ -266,9 +296,10 @@ def test_main_runs_both_arms_without_the_judge(sut, tmp_path, mocker):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
     mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
-    mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
+    run_arm = mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
     report = tmp_path / "report"
-    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge"]) == 0
+    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "2"]) == 0
+    assert run_arm.call_count == 4
     assert (report / "report.md").exists()
     assert json.loads((report / "metrics.json").read_text(encoding="utf-8"))["result"]["ok"] is True
 

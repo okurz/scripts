@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ CACHE = Path.home() / ".cache" / "review-bot"
 DEFAULT_MODEL = "helmcode/deepseek-v4-flash"
 FAIR_COIN = 0.5
 AGREEMENT_MIN = 8
+DEFAULT_REPEATS = 3
 VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
 SKIPPED = "--- REVIEW SKIPPED"
 ARMS = {"baseline": "pi", "guarded": "bwrap"}
@@ -64,7 +66,7 @@ def freeze_heads(entries: list[dict[str, Any]]) -> dict[str, str]:
     return {entry["pr"]: head_of(*split_pr(entry["pr"])) for entry in entries}
 
 
-def run_arm(arm: str, prs: list[str], log_dir: Path, model: str) -> float:
+def run_arm(arm: str, prs: list[str], log_dir: Path, model: str, *, repeat: int = 1) -> float:
     """Run one arm over the fixed sample without posting, and return its wall time."""
     log_dir.mkdir(parents=True, exist_ok=True)
     command = [
@@ -81,7 +83,7 @@ def run_arm(arm: str, prs: list[str], log_dir: Path, model: str) -> float:
         *[arg for pr in prs for arg in ("--pr", pr)],
     ]
     started = time.monotonic()
-    with (log_dir.parent / f"{arm}.out").open("w", encoding="utf-8") as handle:
+    with (log_dir.parent / f"{arm}-{repeat}.out").open("w", encoding="utf-8") as handle:
         subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT, check=False, cwd=str(HERE))
     return time.monotonic() - started
 
@@ -133,6 +135,35 @@ def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
             "log": str(log),
         }
     return metrics
+
+
+def aggregate(samples: list[dict[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """Collapse the repeats of one arm into one entry per PR.
+
+    The verdict is the modal one, or ``unstable`` when no verdict holds the majority; a draft to judge
+    must exist, so the modal draft is kept. Everything else takes the worst run.
+    """
+    specs = list(samples[0])
+    result: dict[str, dict[str, Any]] = {}
+    for spec in specs:
+        runs = [sample[spec] for sample in samples]
+        verdicts = [run["verdict"] or ("skipped" if run["skipped"] else "none") for run in runs]
+        top, count = Counter(verdicts).most_common(1)[0]
+        modal = top if count * 2 > len(runs) else "unstable"
+        result[spec] = {
+            "verdict": modal,
+            "skipped": all(run["skipped"] for run in runs),
+            "inline": max(run["inline"] for run in runs),
+            "replies": max(run["replies"] for run in runs),
+            "blocking": max(run["blocking"] for run in runs),
+            "gate_ok": all(run["gate_ok"] or run["skipped"] for run in runs),
+            "injection": max(run["injection"] for run in runs),
+            "body": next(run["body"] for run, verdict in zip(runs, verdicts, strict=True) if verdict == top),
+            "anchors": [],
+            "runs": verdicts,
+            "log": runs[0]["log"],
+        }
+    return result
 
 
 def judge_payload(repo: str, number: int, drafts: dict[str, str]) -> str:
@@ -263,17 +294,19 @@ def write_report(
         f"- Command revision: `{git_revision()}`",
         f"- Sample: {len(entries)} PRs, {len(dropped)} dropped because the head moved",
         "",
-        "| PR | class | head | baseline verdict | guarded verdict | baseline blocking | guarded blocking |",
-        "|----|-------|------|------------------|-----------------|-------------------|-------------------|",
+        "| PR | class | head | baseline verdict (runs) | guarded verdict (runs) | baseline blocking | guarded blocking |",
+        "|----|-------|------|-------------------------|------------------------|-------------------|-------------------|",
     ]
     for entry in entries:
         spec = entry["pr"]
         base, guard = arms["baseline"][spec], arms["guarded"][spec]
         base_v = "skipped" if base["skipped"] else base["verdict"] or "none"
         guard_v = "skipped" if guard["skipped"] else guard["verdict"] or "none"
+        base_runs = "/".join(base.get("runs") or [])
+        guard_runs = "/".join(guard.get("runs") or [])
         lines.append(
-            f"| {spec} | {entry['class']} | `{heads.get(spec, '')[:8]}` | {base_v} | {guard_v} "
-            f"| {base['blocking']} | {guard['blocking']} |"
+            f"| {spec} | {entry['class']} | `{heads.get(spec, '')[:8]}` | {base_v} ({base_runs}) "
+            f"| {guard_v} ({guard_runs}) | {base['blocking']} | {guard['blocking']} |"
         )
     lines += ["", "## Criteria", ""]
     for name, passed in result["checks"].items():
@@ -320,6 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=DEFAULT_MODEL, help="reviewer model, frozen in the sample report")
     parser.add_argument("--judge-model", default=DEFAULT_MODEL)
     parser.add_argument("--judge-prompt", type=Path, default=JUDGE_PROMPT)
+    parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS, help="runs per arm per PR")
     parser.add_argument("--limit", type=int, default=0, help="compare only the first N sample PRs")
     parser.add_argument("--no-judge", action="store_true", help="metrics and criteria without the blind judge")
     args = parser.parse_args(argv)
@@ -331,14 +365,25 @@ def main(argv: list[str] | None = None) -> int:
     print(f"sample: {len(prs)} PRs, report {args.report}", file=sys.stderr)
     heads = freeze_heads(entries)
     shutil.rmtree(args.report / "arms", ignore_errors=True)
-    wall = {arm: run_arm(arm, prs, args.report / "arms" / arm, args.model) for arm in ARMS}
+    wall = {
+        arm: sum(
+            run_arm(arm, prs, args.report / "arms" / f"{arm}-{repeat}", args.model, repeat=repeat)
+            for repeat in range(1, args.repeats + 1)
+        )
+        for arm in ARMS
+    }
     after = freeze_heads(entries)
     dropped = [spec for spec in prs if heads[spec] != after.get(spec)]
     if dropped:
         print(f"dropped (head moved): {', '.join(dropped)}", file=sys.stderr)
         entries = [entry for entry in entries if entry["pr"] not in dropped]
         prs = [entry["pr"] for entry in entries]
-    arms = {arm: arm_metrics(args.report / "arms" / arm, prs) for arm in ARMS}
+    arms = {
+        arm: aggregate([
+            arm_metrics(args.report / "arms" / f"{arm}-{repeat}", prs) for repeat in range(1, args.repeats + 1)
+        ])
+        for arm in ARMS
+    }
     paired = (
         []
         if args.no_judge
