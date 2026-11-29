@@ -1369,9 +1369,16 @@ def test_reply_landed_reads_the_thread(sut, mocker):
 
 
 def test_post_from_host_is_the_bwrap_runner_outside_a_dry_run(sut):
-    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=False)) is True
-    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=True)) is False
-    assert sut.post_from_host(argparse.Namespace(runner="pi", dry_run=False)) is False
+    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=False, no_post=False)) is True
+    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=True, no_post=False)) is False
+    assert sut.post_from_host(argparse.Namespace(runner="pi", dry_run=False, no_post=False)) is False
+    assert sut.post_from_host(argparse.Namespace(runner="bwrap", dry_run=False, no_post=True)) is False
+
+
+def test_handover_mode_covers_the_sandbox_and_the_no_post_run(sut):
+    assert sut.handover_mode(argparse.Namespace(runner="bwrap", dry_run=False, no_post=False)) is True
+    assert sut.handover_mode(argparse.Namespace(runner="bwrap", dry_run=True, no_post=False)) is False
+    assert sut.handover_mode(argparse.Namespace(runner="pi", dry_run=True, no_post=True)) is True
 
 
 def test_review_candidate_posts_a_validated_handover(sut, tmp_path, mocker):
@@ -1466,7 +1473,15 @@ def test_runner_env_keeps_the_write_gate_closed_for_a_handover(sut, tmp_path):
 def test_run_review_prepares_the_handover_directory(sut, tmp_path, mocker):
     patch_checkout(mocker, sut)
     popen = fake_session(mocker, sut)
-    sut.run_review(make_candidate(sut, number=2), tmp_path, runner="bwrap", dry_run=False, log_dir=tmp_path, timeout=5)
+    sut.run_review(
+        make_candidate(sut, number=2),
+        tmp_path,
+        runner="bwrap",
+        dry_run=False,
+        log_dir=tmp_path,
+        timeout=5,
+        handover=True,
+    )
     handover = tmp_path / "os-autoinst-openQA-2"
     assert handover.is_dir()
     assert popen.call_args.kwargs["env"].get("REVIEW_BOT_POST") is None
@@ -1476,8 +1491,82 @@ def test_run_review_prepares_the_handover_directory(sut, tmp_path, mocker):
 def test_run_review_does_not_prepare_a_handover_in_a_dry_run(sut, tmp_path, mocker):
     patch_checkout(mocker, sut)
     fake_session(mocker, sut)
-    sut.run_review(make_candidate(sut, number=2), tmp_path, runner="bwrap", dry_run=True, log_dir=tmp_path, timeout=5)
+    sut.run_review(
+        make_candidate(sut, number=2),
+        tmp_path,
+        runner="bwrap",
+        dry_run=True,
+        log_dir=tmp_path,
+        timeout=5,
+        handover=False,
+    )
     assert not (tmp_path / "os-autoinst-openQA-2").exists()
+
+
+@pytest.mark.parametrize(
+    ("spec", "repos", "expected"),
+    [
+        ("os-autoinst/openQA#7", [], ("os-autoinst/openQA", 7)),
+        ("7", ["os-autoinst/openQA"], ("os-autoinst/openQA", 7)),
+    ],
+)
+def test_parse_pr_spec_accepts_both_forms(sut, spec, repos, expected):
+    assert sut.parse_pr_spec(spec, repos) == expected
+
+
+@pytest.mark.parametrize(("spec", "repos"), [("7", []), ("7", ["a/b", "c/d"]), ("os-autoinst/openQA#x", [])])
+def test_parse_pr_spec_refuses_an_ambiguous_or_broken_value(sut, spec, repos):
+    with pytest.raises(ValueError, match="--pr"):
+        sut.parse_pr_spec(spec, repos)
+
+
+def test_facts_for_pr_reads_one_pull_request(sut, fake_subprocess):
+    view = {
+        "number": 7,
+        "title": "A change",
+        "author": {"login": "okurz"},
+        "isDraft": False,
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-02T00:00:00Z",
+        "headRefOid": "abc1234",
+        "additions": 10,
+        "deletions": 2,
+        "reviews": [{"author": {"login": "os-autoinst-review"}, "state": "APPROVED", "commit": {"oid": "abc1234"}}],
+        "commits": [{"committedDate": "2026-11-01T12:00:00Z"}],
+    }
+    fake_subprocess.on(["gh-as-bot", "pr", "view"], stdout=json.dumps(view))
+    facts = sut.facts_for_pr("os-autoinst/openQA", 7, "os-autoinst-review")
+    assert facts.number == 7
+    assert facts.head == "abc1234"
+    assert facts.additions == 10
+    assert facts.changed_lines == 12
+    assert facts.bot_reviews == (sut.BotReview("APPROVED", "abc1234", ""),)
+
+
+def test_facts_for_pr_reports_a_read_failure(sut, fake_subprocess):
+    fake_subprocess.on(["gh-as-bot", "pr", "view"], stderr="not found", returncode=1)
+    with pytest.raises(RuntimeError, match="cannot read os-autoinst/openQA#7: not found"):
+        sut.facts_for_pr("os-autoinst/openQA", 7, "bot")
+
+
+def test_main_reviews_a_fixed_sample_without_the_census(sut, tmp_path, mocker, capsys):
+    mocker.patch.object(sut, "bot_login", return_value="bot")
+    mocker.patch.object(sut, "fetch_census", side_effect=AssertionError("a sample needs no census"))
+    mocker.patch.object(sut, "facts_for_pr", return_value=make_facts(sut, number=7))
+    mocker.patch.object(sut, "discover_checkouts", return_value={"os-autoinst/openQA": tmp_path})
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut))
+    run_review = mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, log="/log/1"))
+    code = sut.main(["--pr", "os-autoinst/openQA#7", "--dry-run", "--log-dir", str(tmp_path / "logs")])
+    assert code == 0
+    assert run_review.call_count == 1
+    assert "1 sample PR(s), mode=dry-run" in capsys.readouterr().err
+
+
+def test_main_reports_a_sample_it_cannot_read(sut, mocker, capsys):
+    mocker.patch.object(sut, "bot_login", return_value="bot")
+    mocker.patch.object(sut, "facts_for_pr", side_effect=RuntimeError("504"))
+    assert sut.main(["--pr", "os-autoinst/openQA#7"]) == 1
+    assert "cannot read the sample: 504" in capsys.readouterr().err
 
 
 def test_main_requires_a_scope(sut, mocker, capsys):
@@ -1813,6 +1902,8 @@ def review_args(*, dry_run: bool = False) -> argparse.Namespace:
         auto=False,
         runner_args=[],
         timeout=60.0,
+        no_post=False,
+        pr=[],
     )
 
 

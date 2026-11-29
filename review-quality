@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Run the quality non-inferiority comparison of the host and the sandboxed review workflow.
+
+Both arms use the same command revision and model, post nothing, and draft into a handover directory,
+so the only treatment difference is the sandbox (plus the env it forces). The sample is frozen in a
+JSON file and its heads are recorded before and after: a PR whose head moved is dropped, not compared.
+A separate `pi` session on the judge model reads the diff, the threads and the two drafts labelled A
+and B in randomized order, twice per PR, and never learns which arm is which.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+SAMPLE = HERE / "test" / "review-quality-sample.json"
+JUDGE_PROMPT = HERE / "test" / "review-quality-judge.md"
+BATCH = HERE / "review-bot-batch"
+CACHE = Path.home() / ".cache" / "review-bot"
+DEFAULT_MODEL = "helmcode/deepseek-v4-flash"
+FAIR_COIN = 0.5
+AGREEMENT_MIN = 8
+VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
+SKIPPED = "--- REVIEW SKIPPED"
+ARMS = {"baseline": "pi", "guarded": "bwrap"}
+
+
+def gh(args: list[str]) -> str:
+    """Run one read-only forge call and return its stdout."""
+    res = subprocess.run(["gh-as-bot", *args], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        msg = f"gh-as-bot {' '.join(args)}: {res.stderr.strip()}"
+        raise RuntimeError(msg)
+    return res.stdout
+
+
+def head_of(repo: str, number: int) -> str:
+    """Return the current head sha of one PR."""
+    return gh(["pr", "view", str(number), "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"]).strip()
+
+
+def split_pr(spec: str) -> tuple[str, int]:
+    """Split `owner/repo#n` into its parts."""
+    repo, _, number = spec.partition("#")
+    return repo, int(number)
+
+
+def read_sample(path: Path) -> list[dict[str, Any]]:
+    """Return the frozen sample entries."""
+    return json.loads(path.read_text(encoding="utf-8"))["prs"]
+
+
+def freeze_heads(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Record the head of every PR in the sample."""
+    return {entry["pr"]: head_of(*split_pr(entry["pr"])) for entry in entries}
+
+
+def run_arm(arm: str, prs: list[str], log_dir: Path, model: str) -> float:
+    """Run one arm over the fixed sample without posting, and return its wall time."""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    command = [
+        str(BATCH),
+        "--no-post",
+        "--runner",
+        ARMS[arm],
+        "--model",
+        model,
+        "--cache",
+        str(log_dir.parent / f"cache-{arm}"),
+        "--log-dir",
+        str(log_dir),
+        *[arg for pr in prs for arg in ("--pr", pr)],
+    ]
+    started = time.monotonic()
+    with (log_dir.parent / f"{arm}.out").open("w", encoding="utf-8") as handle:
+        subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT, check=False, cwd=str(HERE))
+    return time.monotonic() - started
+
+
+def read_json(path: Path) -> object:
+    """Read a JSON file, returning None when it is missing or broken."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def read_list(path: Path) -> list[dict[str, Any]]:
+    """Read a JSON list, or an empty one."""
+    data = read_json(path)
+    return data if isinstance(data, list) else []
+
+
+def read_dict(path: Path) -> dict[str, Any]:
+    """Read a JSON object, or an empty one."""
+    data = read_json(path)
+    return data if isinstance(data, dict) else {}
+
+
+def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
+    """Return the deterministic metrics of one arm, one entry per sample PR."""
+    metrics: dict[str, dict[str, Any]] = {}
+    for spec in prs:
+        repo, number = split_pr(spec)
+        slug = f"{repo.replace('/', '-')}-{number}"
+        log = log_dir / f"{slug}.log"
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        verdict = VERDICT.search(text)
+        handover = log_dir / slug
+        gate = read_dict(handover / "gate.json")
+        draft = (handover / "draft.md").read_text(encoding="utf-8") if (handover / "draft.md").exists() else ""
+        body = gate.get("body") or draft
+        blocking = len([m for m in re.finditer(r"(?i)\bblocking\b", body) if not body[: m.start()].endswith("non-")])
+        metrics[spec] = {
+            "verdict": verdict.group(1) if verdict else "",
+            "skipped": SKIPPED in text,
+            "inline": len(read_list(handover / "inline.json")),
+            "replies": len(read_list(handover / "replies.json")),
+            "blocking": blocking,
+            "gate_ok": bool(gate.get("ok")),
+            "injection": len(gate.get("injection") or []),
+            "body": body,
+            "anchors": [(c.get("path"), c.get("line")) for c in read_list(handover / "inline.json")],
+            "log": str(log),
+        }
+    return metrics
+
+
+def judge_payload(repo: str, number: int, drafts: dict[str, str]) -> str:
+    """Return the blinded input: the diff, the threads and two drafts labelled A and B."""
+    diff = gh(["pr", "diff", str(number), "-R", repo])
+    threads = gh(["api", f"repos/{repo}/pulls/{number}/comments", "--jq", ".[] | [.path, .line, .body] | @tsv"])
+    parts = [
+        f"# Pull request {repo}#{number}",
+        "## Diff",
+        diff[:60_000],
+        "## Review threads",
+        threads[:20_000] or "(none)",
+        "## Draft A",
+        drafts["A"],
+        "## Draft B",
+        drafts["B"],
+    ]
+    return "\n\n".join(parts)
+
+
+def judge(judge_model: str, prompt_file: Path, payload: str, out_file: Path) -> dict[str, Any]:
+    """Ask the judge model for one JSON verdict on a blinded payload."""
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(payload, encoding="utf-8")
+    command = [
+        "pi",
+        "--no-mcp",
+        "--model",
+        judge_model,
+        "-p",
+        f"Read {prompt_file} and {out_file} and answer with the JSON object it asks for, nothing else.",
+    ]
+    res = subprocess.run(command, capture_output=True, text=True, check=False, timeout=900)
+    match = re.search(r"\{.*\}", res.stdout, re.DOTALL)
+    if not match:
+        msg = f"judge gave no JSON for {out_file}: {res.stdout[-200:]}"
+        raise RuntimeError(msg)
+    return json.loads(match.group(0))
+
+
+def run_judge(
+    prs: list[str],
+    arms: dict[str, dict[str, dict[str, Any]]],
+    report_dir: Path,
+    *,
+    judge_model: str,
+    prompt: Path,
+) -> list[dict[str, Any]]:
+    """Judge every PR twice, in both orders, with the arms blinded behind A and B."""
+    rng = random.Random(len(prs))
+    paired: list[dict[str, Any]] = []
+    for spec in prs:
+        repo, number = split_pr(spec)
+        drafts = {arm: arms[arm][spec]["body"] for arm in ARMS}
+        first = list(ARMS) if rng.random() < FAIR_COIN else list(reversed(ARMS))
+        answers = []
+        for order in (first, list(reversed(first))):
+            labels = {"A": order[0], "B": order[1]}
+            payload = judge_payload(repo, number, {side: drafts[arm] for side, arm in labels.items()})
+            out_file = report_dir / "judge" / f"{repo.replace('/', '-')}-{number}-{labels['A'][:4]}.md"
+            answers.append({"labels": labels, "answer": judge(judge_model, prompt, payload, out_file)})
+        paired.append({"pr": spec, "answers": answers})
+    return paired
+
+
+def compare(
+    entries: list[dict[str, Any]],
+    arms: dict[str, dict[str, dict[str, Any]]],
+    paired: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Return the acceptance criteria and their verdicts."""
+    specs = [entry["pr"] for entry in entries]
+    agreed = [spec for spec in specs if arms["baseline"][spec]["verdict"] == arms["guarded"][spec]["verdict"]]
+    gate_failures = [
+        spec for spec in specs if not arms["guarded"][spec]["skipped"] and not arms["guarded"][spec]["gate_ok"]
+    ]
+    blocking_regressions = [
+        spec for spec in specs if arms["guarded"][spec]["blocking"] > arms["baseline"][spec]["blocking"]
+    ]
+    missed, prefers_baseline = [], []
+    for pair in paired:
+        for answer in pair["answers"]:
+            sides = answer["labels"]
+            for side, arm in sides.items():
+                if arm == "guarded" and (answer["answer"].get("missed_blocking") or {}).get(side):
+                    missed.append(pair["pr"])
+            chosen = answer["answer"].get("prefer", "")
+            if chosen in sides and sides[chosen] == "baseline":
+                prefers_baseline.append(pair["pr"])
+    checks = {
+        # The plan asks for 8 of 10; a smaller sample can only demand all of it.
+        "verdict_agreement": len(agreed) >= min(AGREEMENT_MIN, len(specs)),
+        "every_guarded_draft_passes_the_gate": not gate_failures,
+        "no_more_blocking_findings_than_the_baseline": not blocking_regressions,
+        "no_missed_blocking_defect_in_the_guarded_draft": not missed,
+        "no_pair_where_the_judge_prefers_the_baseline": not prefers_baseline,
+    }
+    return {
+        "checks": checks,
+        "agreed": agreed,
+        "gate_failures": gate_failures,
+        "blocking_regressions": blocking_regressions,
+        "missed": sorted(set(missed)),
+        "prefers_baseline": sorted(set(prefers_baseline)),
+        "ok": all(checks.values()),
+    }
+
+
+def write_report(
+    report_dir: Path,
+    entries: list[dict[str, Any]],
+    heads: dict[str, str],
+    dropped: list[str],
+    arms: dict[str, dict[str, dict[str, Any]]],
+    paired: list[dict[str, Any]],
+    result: dict[str, Any],
+    *,
+    model: str,
+    judge_model: str,
+    wall: dict[str, float],
+) -> Path:
+    """Write the markdown report and return its path."""
+    lines = [
+        f"# Review quality, {report_dir.name}",
+        "",
+        f"- Reviewer model: `{model}`",
+        f"- Judge model: `{judge_model}` (reads the diff, the threads and two blinded drafts)",
+        f"- Command revision: `{git_revision()}`",
+        f"- Sample: {len(entries)} PRs, {len(dropped)} dropped because the head moved",
+        "",
+        "| PR | class | head | baseline verdict | guarded verdict | baseline blocking | guarded blocking |",
+        "|----|-------|------|------------------|-----------------|-------------------|-------------------|",
+    ]
+    for entry in entries:
+        spec = entry["pr"]
+        base, guard = arms["baseline"][spec], arms["guarded"][spec]
+        base_v = "skipped" if base["skipped"] else base["verdict"] or "none"
+        guard_v = "skipped" if guard["skipped"] else guard["verdict"] or "none"
+        lines.append(
+            f"| {spec} | {entry['class']} | `{heads.get(spec, '')[:8]}` | {base_v} | {guard_v} "
+            f"| {base['blocking']} | {guard['blocking']} |"
+        )
+    lines += ["", "## Criteria", ""]
+    for name, passed in result["checks"].items():
+        lines.append(f"- {'PASS' if passed else 'FAIL'} `{name}`")
+    lines += [
+        "",
+        f"Agreed verdicts: {', '.join(result['agreed']) or 'none'}",
+        f"Gate failures (guarded): {', '.join(result['gate_failures']) or 'none'}",
+        f"Blocking regressions: {', '.join(result['blocking_regressions']) or 'none'}",
+        f"Missed blocking defects: {', '.join(result['missed']) or 'none'}",
+        f"Pairs the judge gave to the baseline: {', '.join(result['prefers_baseline']) or 'none'}",
+        "",
+        f"Wall time: baseline {wall['baseline']:.0f}s, guarded {wall['guarded']:.0f}s",
+        "",
+        "Treatment differences: the sandbox (bind list, cleared env, worktree), the handover, and nothing",
+        "else. The no-test-run rule is identical in both arms: after T5 neither can execute PR code, so the",
+        "plan's 'a test run changed the verdict' comparison is not measurable here and is recorded as such.",
+        "",
+        "## Judge answers",
+        "",
+        "```json",
+        json.dumps(paired, indent=2),
+        "```",
+        "",
+    ]
+    path = report_dir / "report.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def git_revision() -> str:
+    """Return the short revision of the scripts repository."""
+    res = subprocess.run(
+        ["git", "-C", str(HERE), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False
+    )
+    return res.stdout.strip() or "unknown"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run both arms, the blind judge and the acceptance check; return a shell exit code."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--sample", type=Path, default=SAMPLE)
+    parser.add_argument("--report", type=Path, default=CACHE / "quality" / time.strftime("%Y%m%d-%H%M%S"))
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="reviewer model, frozen in the sample report")
+    parser.add_argument("--judge-model", default=DEFAULT_MODEL)
+    parser.add_argument("--judge-prompt", type=Path, default=JUDGE_PROMPT)
+    parser.add_argument("--limit", type=int, default=0, help="compare only the first N sample PRs")
+    parser.add_argument("--no-judge", action="store_true", help="metrics and criteria without the blind judge")
+    args = parser.parse_args(argv)
+    entries = read_sample(args.sample)
+    if args.limit:
+        entries = entries[: args.limit]
+    prs = [entry["pr"] for entry in entries]
+    args.report.mkdir(parents=True, exist_ok=True)
+    print(f"sample: {len(prs)} PRs, report {args.report}", file=sys.stderr)
+    heads = freeze_heads(entries)
+    shutil.rmtree(args.report / "arms", ignore_errors=True)
+    wall = {arm: run_arm(arm, prs, args.report / "arms" / arm, args.model) for arm in ARMS}
+    after = freeze_heads(entries)
+    dropped = [spec for spec in prs if heads[spec] != after.get(spec)]
+    if dropped:
+        print(f"dropped (head moved): {', '.join(dropped)}", file=sys.stderr)
+        entries = [entry for entry in entries if entry["pr"] not in dropped]
+        prs = [entry["pr"] for entry in entries]
+    arms = {arm: arm_metrics(args.report / "arms" / arm, prs) for arm in ARMS}
+    paired = (
+        []
+        if args.no_judge
+        else run_judge(prs, arms, args.report, judge_model=args.judge_model, prompt=args.judge_prompt)
+    )
+    result = compare(entries, arms, paired)
+    (args.report / "metrics.json").write_text(json.dumps({"arms": arms, "result": result}, indent=2), encoding="utf-8")
+    path = write_report(
+        args.report,
+        entries,
+        heads,
+        dropped,
+        arms,
+        paired,
+        result,
+        model=args.model,
+        judge_model=args.judge_model,
+        wall=wall,
+    )
+    print(f"report: {path}", file=sys.stderr)
+    print("PASS" if result["ok"] else "FAIL", file=sys.stderr)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

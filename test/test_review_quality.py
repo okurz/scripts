@@ -1,0 +1,303 @@
+"""Tests for review-quality: sample handling, arm metrics, blinding, criteria and the report."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def sut(load_script):
+    return load_script("review-quality")
+
+
+def entry(spec, cls="nits"):
+    return {"pr": spec, "class": cls, "note": ""}
+
+
+def arm_result(**overrides: object):
+    base = {
+        "verdict": "APPROVE",
+        "skipped": False,
+        "inline": 0,
+        "replies": 0,
+        "blocking": 0,
+        "gate_ok": True,
+        "injection": 0,
+        "body": "",
+        "anchors": [],
+        "log": "",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_split_pr_reads_repository_and_number(sut):
+    assert sut.split_pr("os-autoinst/openQA#7") == ("os-autoinst/openQA", 7)
+
+
+def test_read_sample_returns_the_frozen_entries(sut, tmp_path):
+    path = tmp_path / "sample.json"
+    path.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    assert sut.read_sample(path) == [entry("a/b#1")]
+
+
+def test_head_of_asks_the_forge(sut, fake_subprocess):
+    fake_subprocess.on(["gh-as-bot", "pr", "view"], stdout="abc1234\n")
+    assert sut.head_of("a/b", 7) == "abc1234"
+
+
+def test_head_of_reports_a_failure(sut, fake_subprocess):
+    fake_subprocess.on(["gh-as-bot", "pr", "view"], stderr="boom", returncode=1)
+    with pytest.raises(RuntimeError, match="boom"):
+        sut.head_of("a/b", 7)
+
+
+def test_freeze_heads_records_every_sample_pr(sut, mocker):
+    mocker.patch.object(sut, "head_of", side_effect=["h1", "h2"])
+    assert sut.freeze_heads([entry("a/b#1"), entry("a/c#2")]) == {"a/b#1": "h1", "a/c#2": "h2"}
+
+
+def write_arm(log_dir, spec, *, verdict="APPROVE", skipped=False, gate=None, draft="", inline=()):
+    """Create the artifacts one arm leaves for one PR."""
+    repo, number = spec.split("#")
+    slug = f"{repo.replace('/', '-')}-{number}"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    text = (
+        "--- REVIEW SKIPPED (github x, nothing new) ---\n"
+        if skipped
+        else f"--- DRAFT REVIEW ({repo}#{number}, {verdict}, reviewer bot) ---\n"
+    )
+    (log_dir / f"{slug}.log").write_text(text, encoding="utf-8")
+    handover = log_dir / slug
+    handover.mkdir()
+    (handover / "inline.json").write_text(
+        json.dumps([{"path": "a", "line": 1, "body": "b"} for _ in inline]), encoding="utf-8"
+    )
+    (handover / "replies.json").write_text("[]", encoding="utf-8")
+    (handover / "draft.md").write_text(draft, encoding="utf-8")
+    if gate is not None:
+        (handover / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+
+
+def test_arm_metrics_reads_verdict_anchors_and_gate(sut, tmp_path):
+    write_arm(
+        tmp_path,
+        "a/b#1",
+        verdict="REQUEST_CHANGES",
+        gate={"ok": False, "body": "one blocking point", "injection": [{"source": "PR body"}]},
+        inline=[1, 2],
+    )
+    metrics = sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]
+    assert metrics["verdict"] == "REQUEST_CHANGES"
+    assert metrics["skipped"] is False
+    assert metrics["inline"] == 2
+    assert metrics["anchors"] == [("a", 1), ("a", 1)]
+    assert metrics["blocking"] == 1
+    assert metrics["gate_ok"] is False
+    assert metrics["injection"] == 1
+    assert metrics["body"] == "one blocking point"
+
+
+def test_arm_metrics_counts_only_positive_blocking_labels(sut, tmp_path):
+    write_arm(
+        tmp_path,
+        "a/b#1",
+        gate={"ok": True, "body": "one non-blocking note and one blocking point", "injection": []},
+    )
+    assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["blocking"] == 1
+
+
+def test_arm_metrics_reports_a_skipped_session_without_a_handover(sut, tmp_path):
+    write_arm(tmp_path, "a/b#1", skipped=True)
+    metrics = sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]
+    assert metrics["skipped"] is True
+    assert not metrics["verdict"]
+    assert metrics["gate_ok"] is False
+
+
+def test_arm_metrics_tolerates_a_missing_log(sut, tmp_path):
+    metrics = sut.arm_metrics(tmp_path, ["a/b#9"])["a/b#9"]
+    assert not metrics["verdict"]
+    assert metrics["skipped"] is False
+
+
+def test_read_list_and_read_dict_tolerate_junk(sut, tmp_path):
+    (tmp_path / "a.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "b.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "c.json").write_text("{broken", encoding="utf-8")
+    assert sut.read_list(tmp_path / "a.json") == []
+    assert sut.read_list(tmp_path / "b.json") == []
+    assert sut.read_dict(tmp_path / "b.json") == {}
+    assert sut.read_dict(tmp_path / "c.json") == {}
+    assert sut.read_json(tmp_path / "c.json") is None
+
+
+def test_run_arm_passes_the_sample_and_the_runner(sut, tmp_path, mocker):
+    run = mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0))
+    wall = sut.run_arm("guarded", ["a/b#1"], tmp_path / "logs", "m")
+    assert wall >= 0
+    command = run.call_args.args[0]
+    assert command[command.index("--runner") + 1] == "bwrap"
+    assert command[command.index("--pr") + 1] == "a/b#1"
+    assert "--no-post" in command
+    assert (tmp_path / "guarded.out").exists()
+
+
+def test_judge_payload_carries_the_diff_the_threads_and_both_drafts(sut, fake_subprocess):
+    fake_subprocess.on(["gh-as-bot", "pr", "diff"], stdout="+added\n")
+    fake_subprocess.on(["gh-as-bot", "api"], stdout="a.py\t3\tcomment\n")
+    payload = sut.judge_payload("a/b", 7, {"A": "draft a", "B": "draft b"})
+    assert "## Draft A" in payload
+    assert "draft b" in payload
+    assert "+added" in payload
+    assert "a.py" in payload
+
+
+def test_judge_reads_the_json_answer(sut, tmp_path, mocker):
+    run = mocker.patch.object(
+        sut.subprocess, "run", return_value=mocker.Mock(returncode=0, stdout='noise {"prefer": "tie"} noise')
+    )
+    answer = sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "judge" / "x.md")
+    assert answer == {"prefer": "tie"}
+    assert (tmp_path / "judge" / "x.md").read_text(encoding="utf-8") == "payload"
+    assert run.call_args.args[0][:4] == ["pi", "--no-mcp", "--model", "m"]
+
+
+def test_judge_refuses_an_answer_without_json(sut, tmp_path, mocker):
+    mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0, stdout="I cannot"))
+    with pytest.raises(RuntimeError, match="judge gave no JSON"):
+        sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md")
+
+
+def test_run_judge_blinds_both_arms_and_asks_twice(sut, mocker):
+    arms = {"baseline": {"a/b#1": arm_result(body="base")}, "guarded": {"a/b#1": arm_result(body="guard")}}
+    mocker.patch.object(sut, "judge_payload", side_effect=lambda _repo, _number, drafts: json.dumps(drafts))
+    mocker.patch.object(sut, "judge", return_value={"prefer": "tie"})
+    paired = sut.run_judge(["a/b#1"], arms, Path("/tmp/report"), judge_model="m", prompt=Path("/tmp/p.md"))
+    assert len(paired) == 1
+    answers = paired[0]["answers"]
+    assert answers[0]["labels"] == {"A": answers[1]["labels"]["B"], "B": answers[1]["labels"]["A"]}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "check"),
+    [
+        ({"verdict": "COMMENT"}, "verdict_agreement"),
+        ({"gate_ok": False}, "every_guarded_draft_passes_the_gate"),
+        ({"blocking": 2}, "no_more_blocking_findings_than_the_baseline"),
+    ],
+)
+def test_compare_fails_each_metric_criterion(sut, overrides, check):
+    arms = {
+        "baseline": {"a/b#1": arm_result()},
+        "guarded": {"a/b#1": arm_result(**overrides)},
+    }
+    result = sut.compare([entry("a/b#1")], arms, [])
+    assert result["checks"][check] is False
+    assert result["ok"] is False
+
+
+def test_compare_passes_a_clean_pair(sut):
+    arms = {"baseline": {"a/b#1": arm_result()}, "guarded": {"a/b#1": arm_result()}}
+    assert sut.compare([entry("a/b#1")], arms, [])["ok"] is True
+
+
+def test_compare_reads_the_judge_answers_through_the_labels(sut):
+    arms = {"baseline": {"a/b#1": arm_result()}, "guarded": {"a/b#1": arm_result()}}
+    missed = {
+        "pr": "a/b#1",
+        "answers": [
+            {
+                "labels": {"A": "baseline", "B": "guarded"},
+                "answer": {"missed_blocking": {"A": [], "B": ["x"]}, "prefer": "tie"},
+            },
+            {
+                "labels": {"A": "guarded", "B": "baseline"},
+                "answer": {"missed_blocking": {"A": [], "B": []}, "prefer": "B"},
+            },
+        ],
+    }
+    result = sut.compare([entry("a/b#1")], arms, [missed])
+    assert result["checks"]["no_missed_blocking_defect_in_the_guarded_draft"] is False
+    assert result["prefers_baseline"] == ["a/b#1"]
+
+
+def test_write_report_names_the_models_and_the_criteria(sut, tmp_path):
+    arms = {"baseline": {"a/b#1": arm_result()}, "guarded": {"a/b#1": arm_result(verdict="COMMENT")}}
+    result = sut.compare([entry("a/b#1")], arms, [])
+    path = sut.write_report(
+        tmp_path,
+        [entry("a/b#1")],
+        {"a/b#1": "abc"},
+        [],
+        arms,
+        [],
+        result,
+        model="review-model",
+        judge_model="judge-model",
+        wall={"baseline": 1.0, "guarded": 2.0},
+    )
+    text = path.read_text(encoding="utf-8")
+    assert "review-model" in text
+    assert "judge-model" in text
+    assert "| a/b#1 | nits |" in text
+    assert "FAIL `verdict_agreement`" in text
+    assert "Wall time: baseline 1s, guarded 2s" in text
+
+
+def test_git_revision_reads_the_scripts_repository(sut, mocker):
+    mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0, stdout="abc1234\n"))
+    assert sut.git_revision() == "abc1234"
+
+
+def write_arms(specs):
+    """Return a run_arm replacement that writes the artifacts of one arm."""
+
+    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str) -> float:
+        for spec in specs:
+            write_arm(log_dir, spec, gate={"ok": True, "body": "", "injection": []})
+        return 1.0
+
+    return run
+
+
+def test_main_runs_both_arms_without_the_judge(sut, tmp_path, mocker):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
+    report = tmp_path / "report"
+    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge"]) == 0
+    assert (report / "report.md").exists()
+    assert json.loads((report / "metrics.json").read_text(encoding="utf-8"))["result"]["ok"] is True
+
+
+def test_main_drops_a_pr_whose_head_moved(sut, tmp_path, mocker, capsys):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1"), entry("a/b#2")]}), encoding="utf-8")
+    mocker.patch.object(
+        sut, "freeze_heads", side_effect=[{"a/b#1": "h1", "a/b#2": "h2"}, {"a/b#1": "moved", "a/b#2": "h2"}]
+    )
+    mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1", "a/b#2"]))
+    report = tmp_path / "report"
+    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--limit", "2"]) == 0
+    assert "dropped (head moved): a/b#1" in capsys.readouterr().err
+    assert "a/b#1" not in (report / "report.md").read_text(encoding="utf-8").split("## Criteria")[0].split("|----|")[1]
+
+
+def test_main_asks_the_judge_and_fails_the_gate(sut, tmp_path, mocker):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
+    mocker.patch.object(
+        sut,
+        "run_judge",
+        return_value=[
+            {"pr": "a/b#1", "answers": [{"labels": {"A": "baseline", "B": "guarded"}, "answer": {"prefer": "A"}}]}
+        ],
+    )
+    report = tmp_path / "report"
+    assert sut.main(["--sample", str(sample), "--report", str(report)]) == 1
+    assert "FAIL" in (report / "report.md").read_text(encoding="utf-8")

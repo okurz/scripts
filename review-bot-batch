@@ -308,6 +308,46 @@ def facts_from_node(node: dict[str, Any], login: str) -> PrFacts:
     )
 
 
+def parse_pr_spec(spec: str, repos: list[str]) -> tuple[str, int]:
+    """Return the repository and number of a ``--pr`` value, `owner/repo#n` or `n` with -R."""
+    repo, _, number = spec.partition("#")
+    if not number:
+        if len(repos) != 1:
+            msg = f"--pr {spec} needs `owner/repo#{spec}` or exactly one -R"
+            raise ValueError(msg)
+        repo, number = repos[0], spec
+    if not number.isdigit():
+        msg = f"--pr {spec}: {number} is not a PR number"
+        raise ValueError(msg)
+    return repo, int(number)
+
+
+def facts_for_pr(repo: str, number: int, login: str) -> PrFacts:
+    """Read one PR's facts directly, so a fixed sample needs no census."""
+    fields = "number,title,author,isDraft,createdAt,updatedAt,headRefOid,additions,deletions,reviews,commits"
+    res = run(["gh-as-bot", "pr", "view", str(number), "-R", repo, "--json", fields])
+    if res.returncode != 0:
+        msg = f"cannot read {repo}#{number}: {res.stderr.strip()}"
+        raise RuntimeError(msg)
+    view = json.loads(res.stdout or "{}")
+    commits = view.get("commits") or []
+    node = {
+        "number": view.get("number") or number,
+        "title": view.get("title", ""),
+        "author": view.get("author") or {},
+        "isDraft": view.get("isDraft"),
+        "createdAt": view.get("createdAt", ""),
+        "updatedAt": view.get("updatedAt", ""),
+        "headRefOid": view.get("headRefOid", ""),
+        "additions": view.get("additions"),
+        "deletions": view.get("deletions"),
+        "repository": {"nameWithOwner": repo},
+        "commits": {"nodes": [{"commit": commits[-1]}]} if commits else {"nodes": []},
+        "reviews": {"nodes": view.get("reviews") or []},
+    }
+    return facts_from_node(node, login)
+
+
 def fetch_census(owners: list[str], repos: list[str], login: str) -> list[PrFacts]:
     """Read every open PR of the scopes, one GraphQL search page of 100 PRs per call."""
     found: dict[tuple[str, int], PrFacts] = {}
@@ -1067,15 +1107,16 @@ def run_review(
     extra_args: list[str] | None = None,
     log_dir: Path,
     timeout: float,
+    handover: bool = False,
 ) -> ReviewOutcome:
     """Run one review session in a host-created worktree and tee its output to a log."""
     fetch_pr_head(checkout, cand.number)
     before = workspace_state(checkout)
     worktree = create_worktree(checkout, cand)
     log_dir.mkdir(parents=True, exist_ok=True)
-    handover = handover_dir(log_dir, cand) if runner == "bwrap" and not dry_run else None
-    if handover is not None:
-        handover.mkdir(parents=True, exist_ok=True)
+    directory = handover_dir(log_dir, cand) if handover else None
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
     log = log_dir / f"{cand.slug}.log"
     cmd = review_command(
         cand,
@@ -1088,7 +1129,7 @@ def run_review(
         extra_args=extra_args,
         out_dir=log_dir,
         worktree=worktree,
-        handover=handover,
+        handover=directory,
     )
     timed_out = False
     try:
@@ -1101,7 +1142,7 @@ def run_review(
                     out_dir=log_dir,
                     report=log_dir / f"{cand.slug}.report.md",
                     worktree=worktree,
-                    handover=handover,
+                    handover=directory,
                 ),
                 stdout=handle,
                 timeout=timeout,
@@ -1207,6 +1248,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-clone", action="store_true", help="skip repos with no local checkout instead of cloning")
     parser.add_argument("--root", action="append", default=[], dest="roots", help="checkout root, repeatable")
     parser.add_argument(
+        "--no-post",
+        action="store_true",
+        help="draft into a handover directory and post nothing (quality runs, canaries)",
+    )
+    parser.add_argument(
+        "--pr",
+        action="append",
+        default=[],
+        help="review exactly this PR (`owner/repo#n` or `n` with one -R), repeatable and without the census",
+    )
+    parser.add_argument(
         "--cache", default="", help=f"cache directory holding the skip and latency ledgers (default: {DEFAULT_CACHE})"
     )
     parser.add_argument(
@@ -1237,7 +1289,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def post_from_host(args: argparse.Namespace) -> bool:
     """Return whether the batch posts and the session only drafts."""
-    return args.runner == "bwrap" and not args.dry_run
+    return args.runner == "bwrap" and not args.dry_run and not args.no_post
+
+
+def handover_mode(args: argparse.Namespace) -> bool:
+    """Return whether the session drafts into a handover directory instead of posting."""
+    return (args.runner == "bwrap" and not args.dry_run) or args.no_post
 
 
 def post_and_confirm(cand: Candidate, log_dir: Path, login: str, outcome: ReviewOutcome) -> tuple[bool, str]:
@@ -1280,6 +1337,7 @@ def review_candidate(
             extra_args=args.runner_args,
             log_dir=log_dir,
             timeout=args.timeout,
+            handover=handover_mode(args),
         )
     except RuntimeError as err:
         print(f"FAILED  {cand.repo}#{cand.number}: {err}", file=sys.stderr)
@@ -1293,7 +1351,7 @@ def review_candidate(
     elif post_from_host(args) and not outcome.skipped:
         ok, reason = post_and_confirm(cand, log_dir, login, outcome)
     else:
-        ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run)
+        ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run or args.no_post)
     status = "skip" if outcome.skipped else ("ok" if ok else "FAILED")
     detail = f"  {reason}" if reason else ""
     print(f"{status}  {cand.repo}#{cand.number}  {label}  log={outcome.log}{detail}", file=sys.stderr)
@@ -1350,14 +1408,40 @@ def review_selected(
     return failures
 
 
+def sample_cycle(args: argparse.Namespace, *, login: str, cache: Path) -> int | None:
+    """Return the exit code of a fixed-sample run, or None when the census decides the scope."""
+    if not args.pr:
+        return None
+    try:
+        found = [facts_for_pr(*parse_pr_spec(spec, args.repos), login) for spec in args.pr]
+    except (RuntimeError, ValueError) as err:
+        print(f"cannot read the sample: {err}", file=sys.stderr)
+        return 1
+    return review_sample(found, args=args, login=login, cache=cache)
+
+
+def review_sample(found: list[PrFacts], *, args: argparse.Namespace, login: str, cache: Path) -> int:
+    """Review exactly the given PRs, in the order given, and return a shell exit code."""
+    owed = {(facts.repo, facts.number): ("C1", facts.updated_at) for facts in found}
+    selected = [facts.candidate for facts in found]
+    mode = "dry-run" if args.dry_run else "post"
+    print(f"{len(selected)} sample PR(s), mode={mode}, reviewer={login}", file=sys.stderr)
+    failures = review_selected(selected, owed, found, args=args, login=login, skips={}, cache=cache)
+    print(f"done: {len(selected) - failures} ok, {failures} failed", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def run_cycle(args: argparse.Namespace) -> int:
     """Run one census, classify, select and review cycle and return a shell exit code."""
     owners = [owner for owner in (args.owner or ([infer_owner()] if not args.repos else [])) if owner]
-    if not owners and not args.repos:
+    if not owners and not args.repos and not args.pr:
         print("error: give --owner or -R owner/repo (or run inside a checkout)", file=sys.stderr)
         return 2
     login = bot_login()
     cache = cache_dir(args)
+    sample = sample_cycle(args, login=login, cache=cache)
+    if sample is not None:
+        return sample
     try:
         found = fetch_census(owners, args.repos, login)
     except (RuntimeError, OSError, ValueError, KeyError) as err:

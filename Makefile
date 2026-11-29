@@ -15,7 +15,7 @@ PY_FILES ?= $(shell git ls-files '*.py')
 PY_SCRIPTS ?= gh-pr-triage gitea-review-cleanup github-all-prs mac-to-ipv6 obs-pr-repair \
 	openqa-db_query_last_use_of_module osc-get-pr-status pr-sweep osc-list-all-unresolvables \
 	osc-sync-deps osc-sync-leap redmine-fetcher review-bot-batch suse-qa-sle-etherpad-status \
-	git-plans-dir git-worktree-audit pi-review-bwrap
+	git-plans-dir git-worktree-audit pi-review-bwrap review-quality
 PY_ALL = $(PY_FILES) $(PY_SCRIPTS)
 
 SHELL_SCRIPTS ?= container-sle-internal-repos fate-to-jira find_duplicates gh-as-bot \
