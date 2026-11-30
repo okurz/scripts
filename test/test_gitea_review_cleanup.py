@@ -1,6 +1,5 @@
 """Tests for gitea-review-cleanup: select validation, dry-run listing, unassign counts and the summary."""
 
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -75,91 +74,6 @@ def test_report_result_prints_the_failures_and_exits_one(sut, mocker, capsys):
 def test_report_result_returns_when_everything_is_unassigned(sut, mocker):
     mocker.patch.object(sut, "search_review_requested", return_value=[])
     sut.report_result(MagicMock(), sut.SELECTORS["both"], [make_match(sut)], (1, 0, []))
-
-
-def make_response(status_code: int, *, json_body: Any = None, content_type: str = "application/json") -> object:
-    response = MagicMock()
-    response.status_code = status_code
-    response.headers = {"content-type": content_type}
-    response.json.return_value = json_body
-    response.content = json_body is not None
-    return response
-
-
-def test_load_token_rejects_a_missing_file(sut, tmp_path, capsys):
-    with pytest.raises(typer.Exit) as excinfo:
-        sut.load_token(tmp_path / "absent")
-
-    assert excinfo.value.exit_code == 2
-    assert "error: token file not found" in capsys.readouterr().err
-
-
-def test_load_token_rejects_an_empty_file(sut, tmp_path, capsys):
-    token_file = tmp_path / "token"
-    token_file.write_text("  \n")
-
-    with pytest.raises(typer.Exit) as excinfo:
-        sut.load_token(token_file)
-
-    assert excinfo.value.exit_code == 2
-    assert "error: token file is empty" in capsys.readouterr().err
-
-
-def test_load_token_returns_the_stripped_token(sut, tmp_path):
-    token_file = tmp_path / "token"
-    token_file.write_text(" s3cret\n")
-
-    assert sut.load_token(token_file) == "s3cret"
-
-
-@pytest.mark.parametrize("status", [403, 429, 502, 503])
-def test_is_throttled_for_every_throttle_status(sut, status):
-    assert sut.is_throttled(make_response(status)) is True
-
-
-def test_is_throttled_for_a_non_json_reply(sut):
-    assert sut.is_throttled(make_response(200, json_body={}, content_type="text/html")) is True
-
-
-def test_is_throttled_is_false_for_a_json_reply(sut):
-    assert sut.is_throttled(make_response(200, json_body={})) is False
-
-
-def test_request_sleeps_with_exponential_backoff_then_returns(sut, mocker):
-    client = MagicMock()
-    client.request.side_effect = [make_response(429), make_response(503), make_response(200, json_body={"ok": True})]
-    clock = mocker.Mock()
-    mocker.patch.object(sut, "time", clock)
-
-    assert sut.request(client, "GET", "/api/v1/user") == (200, {"ok": True})
-    assert [entry.args[0] for entry in clock.sleep.call_args_list] == [2.0, 4.0]
-
-
-def test_request_returns_none_for_a_skippable_status(sut):
-    client = MagicMock()
-    client.request.return_value = make_response(404, json_body={"message": "Not Found"})
-
-    assert sut.request(client, "DELETE", "/x") == (404, None)
-
-
-def test_request_raises_with_the_body_for_a_bad_request(sut):
-    client = MagicMock()
-    client.request.return_value = make_response(422, json_body={"message": "reviewer not requested"})
-
-    with pytest.raises(sut.APIError, match="DELETE /x -> 422"):
-        sut.request(client, "DELETE", "/x")
-
-
-def test_request_raises_when_every_attempt_is_throttled(sut, mocker):
-    client = MagicMock()
-    client.request.return_value = make_response(429)
-    clock = mocker.Mock()
-    mocker.patch.object(sut, "time", clock)
-
-    with pytest.raises(sut.APIError, match=f"still throttled after {sut.MAX_RETRIES} attempts"):
-        sut.request(client, "GET", "/x")
-
-    assert client.request.call_count == sut.MAX_RETRIES
 
 
 def test_item_to_match_maps_the_search_item(sut):

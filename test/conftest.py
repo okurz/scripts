@@ -13,6 +13,9 @@ import pytest
 import responses
 
 ROOT = Path(__file__).resolve().parent.parent
+# The scripts are executable files without a package, so their sibling modules (gitea_client.py)
+# are importable only with the repository root on the path.
+sys.path.insert(0, str(ROOT))
 
 
 @pytest.fixture
