@@ -285,6 +285,16 @@ def classify_spec_macro(sign: str, line: str) -> SpecChange:
     return SpecChange(sign, "unexpected", f"unexpected spec macro {line.split(maxsplit=1)[0]}")
 
 
+def is_tag_value(value: str) -> bool:
+    """Return whether the text after a `Key:` colon is a tag value and not description prose.
+
+    `XML::Parser is a Perl module` continues with a namespace colon and `operation:` has no value at
+    all, so neither is a tag; a dependency or patch line keeps its value and stays a tag.
+    """
+    stripped = value.strip()
+    return bool(stripped) and not stripped.startswith(":")
+
+
 def classify_spec_line(sign: str, line: str) -> SpecChange:
     """Classify one changed .spec line by the allowance it falls under, or mark it unexpected."""
     if line.startswith("#"):
@@ -292,7 +302,7 @@ def classify_spec_line(sign: str, line: str) -> SpecChange:
     if line.startswith("%"):
         return classify_spec_macro(sign, line)
     key = SPEC_KEY.match(line)
-    if key is None:
+    if key is None or not is_tag_value(key["value"]):
         return SpecChange(sign, "description", line)
     if key["key"] not in SPEC_KINDS:
         return SpecChange(sign, "unexpected", f"unexpected spec key {key['key']}")

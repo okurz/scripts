@@ -515,6 +515,16 @@ RULE_CASES: list[dict[str, Any]] = [
         ),
     },
     {
+        "id": "G6 allows a description line that names a namespace",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace("+%autosetup", "+XML::Parser is a Perl module.\n+%autosetup")
+        ),
+    },
+    {
+        "id": "G6 allows a description line that ends in a colon",
+        "mutate": lambda pull: pull.update(diff=pull["diff"].replace("+%autosetup", "+operation:\n+%autosetup")),
+    },
+    {
         "id": "G7 refuses a removed changes line",
         "mutate": lambda pull: pull.update(diff=pull["diff"].replace(SEPARATOR, "-an old entry line\n" + SEPARATOR)),
         "expected": "G7 changes delta: the top entry lost lines",
