@@ -869,6 +869,7 @@ def test_apply_escalates_a_rejected_merge_with_the_api_error(sut, good, fake_htt
     head = good["meta"]["head_sha"]
     register_approval(fake_httpx, head)
     fake_httpx.on(MERGE, json_body={"message": "head out of date"}, status_code=405, method="POST")
+    fake_httpx.on(PULL, json_body={"merged": False, "head": {"sha": head}}, method="GET")
 
     with httpx.Client(base_url="https://src.opensuse.org") as client:
         outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
@@ -904,7 +905,7 @@ def test_apply_verifies_the_head_did_not_move_during_the_merge(sut, good, fake_h
 
 def test_apply_retries_a_failed_merge_once_for_the_same_head(sut, good, fake_httpx, tmp_path):
     head = good["meta"]["head_sha"]
-    register_merge(fake_httpx, head, status_code=405)
+    register_merge(fake_httpx, head, status_code=405, merged=False)
     ledger = {(REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None, merge_attempts=1)}
 
     with httpx.Client(base_url="https://src.opensuse.org") as client:
@@ -1155,3 +1156,32 @@ def test_cli_refetches_a_pending_approval_and_does_not_approve_it_again(sut, goo
     assert result.exit_code == 0
     assert result.output == f"approved {REPO}!1\n"
     assert fake_httpx.paths() == []
+
+
+def test_apply_accepts_a_merge_that_landed_despite_a_405(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    ledger = {(REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None)}
+    fake_httpx.on(MERGE, json_body={"message": "The PR is already merged"}, status_code=405, method="POST")
+    fake_httpx.on(PULL, json_body={"merged": True, "head": {"sha": head}}, method="GET")
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = make_run(sut, client, tmp_path, ledger=ledger)
+        outcome = run.apply(good, merge_decision(sut, good))
+
+    assert (outcome.action, outcome.reasons) == ("merge", ())
+    assert run.merged_now == 1
+    state = last_state(tmp_path / "decisions.jsonl")
+    assert state["merged_sha"] == head
+    assert "error" not in state
+
+
+def test_apply_keeps_the_api_error_when_the_re_read_shows_no_merge(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    fake_httpx.on(MERGE, json_body={"message": "head out of date"}, status_code=405, method="POST")
+    fake_httpx.on(PULL, json_body={"merged": False, "head": {"sha": head}}, method="GET")
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons[0].startswith(f"apply: POST {MERGE} -> 405:")

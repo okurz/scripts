@@ -678,13 +678,16 @@ def post_merge(client: httpx.Client, ref: PullRef, head: str) -> str | None:
     """Merge the head and return why the verify re-read does not show it, if it does not."""
     merge_path = f"{pulls_path(ref)}/merge"
     body = {"Do": MERGE_STYLE, "head_commit_id": head, "delete_branch_after_merge": False}
+    problem = None
     try:
         request(client, "POST", merge_path, body)
     except APIError as err:
-        return str(err)
+        # src.opensuse.org merges a fast-forward and then answers 405 "The PR is already merged",
+        # so only the re-read below decides whether the merge landed.
+        problem = str(err)
     _, merged = request(client, "GET", pulls_path(ref))
     if not merged.get("merged"):
-        return "the pull request is not merged after the merge call"
+        return problem or "the pull request is not merged after the merge call"
     if merged["head"]["sha"] != head:
         return f"the head moved to {merged['head']['sha']} during the merge"
     return None
@@ -778,6 +781,7 @@ class Run:
         state["merge_attempts"] = state.get("merge_attempts", 0) + 1
         if problem:
             return self.fail(state, problem)
+        state.pop("error", None)
         state["merged_at"] = self.now.isoformat()
         # A fast-forward-only merge leaves the branch at the head commit, which is what OBS picks up.
         state["merged_sha"] = state["head_sha"]
