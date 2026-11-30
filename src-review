@@ -687,6 +687,21 @@ def retry_problem(state: dict[str, Any]) -> str | None:
     return f"giving up after {attempts} merge attempts: {state.get('error')}" if attempts >= MERGE_ATTEMPTS else None
 
 
+def moved_head(
+    ledger: dict[tuple[str, int, str], dict[str, Any]],
+    repo: str,
+    number: int,
+    head: str,
+) -> str | None:
+    """Return the earlier head this tool approved, when the head has moved since."""
+    earlier = sorted(
+        key[2]
+        for key, state in ledger.items()
+        if key[0] == repo and key[1] == number and state.get("approved_at") and key[2] != head
+    )
+    return f"the head moved after my approval of {', '.join(earlier)}" if earlier else None
+
+
 @dataclass
 class Run:
     """The write stages of one invocation: the client, the ledger and the merge budgets."""
@@ -708,6 +723,9 @@ class Run:
     def apply(self, pull: dict[str, Any], decision: Decision) -> Decision:
         """Approve, merge and record one merge decision."""
         state = self.state_of(pull, decision)
+        moved = moved_head(self.ledger, pull["repo"], pull["number"], decision.facts["head_sha"])
+        if moved is not None:
+            return self.fail(state, moved)
         if not state.get("approved_at"):
             problem = post_approval(
                 self.client,
@@ -823,6 +841,20 @@ def append_digest(path: Path, section: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(section)
+
+
+def pending_pulls(
+    client: httpx.Client,
+    ledger: dict[tuple[str, int, str], dict[str, Any]],
+    pulled: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return the snapshots of heads this tool approved but never merged, fresh from the API."""
+    seen = {(pull["repo"], pull["number"]) for pull in pulled}
+    return [
+        snapshot_pull(client, PullRef(repo=repo, number=number))
+        for (repo, number, _head), state in ledger.items()
+        if state.get("approved_at") and not state.get("merged_at") and (repo, number) not in seen
+    ]
 
 
 def report_token(client: httpx.Client, rows: Sequence[Row]) -> None:
@@ -1057,7 +1089,10 @@ def main(
             else None
         )
         context = Context(now=now, merges_today=merges_today(run.ledger, now) if run is not None else 0)
-        rows = rows_from_pulls(fetch_pulls(client, orgs_used, only, record_dir), policy, context, run)
+        pulls = fetch_pulls(client, orgs_used, only, record_dir)
+        if run is not None:
+            pulls.extend(pending_pulls(client, run.ledger, pulls))
+        rows = rows_from_pulls(pulls, policy, context, run)
         if check_token:
             report_token(client, rows)
             return

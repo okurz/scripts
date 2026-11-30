@@ -1113,3 +1113,45 @@ def test_cli_check_token_fails_without_push(sut, good, fake_httpx, mocker):
 
     assert result.exit_code == 3
     assert "error: the token cannot push to 1 repo(s)" in result.output
+
+
+def test_apply_refuses_a_head_that_moved_after_my_approval(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    ledger = {(REPO, 1, "earlier"): merge_state(head="earlier", approved_at=NOW.isoformat(), merged_at=None)}
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path, ledger=ledger).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: the head moved after my approval of earlier",)
+    assert fake_httpx.paths() == []
+    assert last_state(tmp_path / "decisions.jsonl")["head_sha"] == head
+
+
+def test_pending_pulls_refetches_approved_heads_that_are_missing_from_the_queue(sut, good, fake_httpx):
+    register_pull(fake_httpx)
+    head = good["meta"]["head_sha"]
+    ledger = {
+        (REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None),
+        (REPO, 2, head): merge_state(pull=2, head=head, approved_at=NOW.isoformat()),
+        (REPO, 3, head): merge_state(pull=3, head=head, approved_at=NOW.isoformat(), merged_at=None),
+    }
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        pending = sut.pending_pulls(client, ledger, [{"repo": REPO, "number": 3}])
+
+    assert [pull["number"] for pull in pending] == [1]
+    assert fake_httpx.paths()[0] == f"/api/v1/repos/{REPO}/pulls/1"
+
+
+def test_cli_refetches_a_pending_approval_and_does_not_approve_it_again(sut, good, fake_httpx, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[])
+    mocker.patch.object(sut, "pending_pulls", return_value=[good])
+    ledger = tmp_path / "decisions.jsonl"
+    sut.append_ledger(ledger, merge_state(head=good["meta"]["head_sha"], approved_at=NOW.isoformat(), merged_at=None))
+
+    result = CliRunner().invoke(sut.app, ["--approve", "--ledger", str(ledger)])
+
+    assert result.exit_code == 0
+    assert result.output == f"approved {REPO}!1\n"
+    assert fake_httpx.paths() == []
