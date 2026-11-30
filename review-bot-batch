@@ -82,6 +82,8 @@ JQ_REVIEWS = '.[] | "\\(.user.login)\\t\\(.state)\\t\\(.commit_id)"'
 SKIP_MARKER = "--- REVIEW SKIPPED"
 SKIP_LEDGER = "skipped.json"
 DEFER_LEDGER = "deferred.json"
+APPROVAL_ASSOCIATIONS = frozenset({"FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"})
+APPROVAL_REPOS = frozenset({"openSUSE/qem-bot"})
 DEFER_RETRY_S = 1800
 WAITS_FILE = "waits.csv"
 WAIT_HEADER = "# v2 stamp,repo,number,cycle,class,owed_since,wait_seconds"
@@ -108,6 +110,7 @@ CENSUS_QUERY = """query($q: String!, $cursor: String) {
       number title isDraft createdAt updatedAt headRefOid additions deletions
       repository { nameWithOwner }
       author { login }
+      authorAssociation
       commits(last: 1) { nodes { commit { committedDate } } }
       reviews(last: 100) { nodes { author { login } state submittedAt commit { oid } } }
     } }
@@ -173,6 +176,7 @@ class PrFacts:
     human_reviewers: int = 0
     additions: int = 0
     deletions: int = 0
+    author_association: str = ""
 
     @property
     def changed_lines(self) -> int:
@@ -307,6 +311,7 @@ def facts_from_node(node: dict[str, Any], login: str) -> PrFacts:
         human_reviewers=len({who for who in logins if who not in {login, author} and not who.endswith("[bot]")}),
         additions=int(node.get("additions") or 0),
         deletions=int(node.get("deletions") or 0),
+        author_association=node.get("authorAssociation") or "",
     )
 
 
@@ -1231,6 +1236,51 @@ def pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
+def may_approve_run(facts: PrFacts, *, verdict: str, repos: frozenset[str] = APPROVAL_REPOS) -> bool:
+    """Tell whether the bot may release the held CI run of this PR.
+
+    Only an outside first-time or returning contributor in an allowlisted repository qualifies, and only
+    after a review that found nothing to change (``APPROVE``). The static review is the gate, so a finding
+    that makes the verdict ``REQUEST_CHANGES`` or a ``COMMENT`` never releases a run.
+    """
+    return verdict == "APPROVE" and facts.repo in repos and facts.author_association in APPROVAL_ASSOCIATIONS
+
+
+def held_run_ids(repo: str, head: str) -> list[int]:
+    """Return the ids of the workflow runs of a head that wait for approval."""
+    return [
+        int(run["id"])
+        for run in head_runs(repo, head)
+        if run.get("conclusion") == "action_required" or run.get("status") == "action_required"
+    ]
+
+
+def approve_held_runs(facts: PrFacts, *, verdict: str, dry_run: bool) -> list[int]:
+    """Release each held run of the reviewed head when ``may_approve_run`` allows it and return their ids."""
+    if dry_run or not may_approve_run(facts, verdict=verdict):
+        return []
+    approved: list[int] = []
+    for run_id in held_run_ids(facts.repo, facts.head):
+        res = run(["gh-as-bot", "api", f"repos/{facts.repo}/actions/runs/{run_id}/approve", "-X", "POST"])
+        if res.returncode == 0:
+            approved.append(run_id)
+        else:
+            print(f"approve  {facts.repo}#{facts.number}  run={run_id} failed: {res.stderr.strip()}", file=sys.stderr)
+    return approved
+
+
+def approve_after_post(cand: Candidate, facts: PrFacts, log_dir: Path, *, dry_run: bool) -> list[int]:
+    """Release the held runs once the review is posted; a handover that cannot be read releases nothing.
+
+    The review is already on the head at this point, so a failure here must not mark the post as failed.
+    """
+    try:
+        verdict = read_handover(cand, handover_dir(log_dir, cand)).event
+    except RuntimeError:
+        return []
+    return approve_held_runs(facts, verdict=verdict, dry_run=dry_run)
+
+
 def confirm_posted(cand: Candidate, login: str, outcome: ReviewOutcome, *, dry_run: bool) -> tuple[bool, str]:
     """Return whether the review is visible on the head, and why not when it is not.
 
@@ -1393,6 +1443,7 @@ def review_candidate(
     skips: dict[str, str],
     cache: Path,
     deferrals: dict[str, dict[str, str]] | None = None,
+    facts: PrFacts | None = None,
 ) -> bool:
     """Review one candidate and return whether its head now needs no further review."""
     label = f"{owed[0]} {format_wait(wait_seconds(owed[1]))}"
@@ -1428,6 +1479,10 @@ def review_candidate(
         ok, reason = post_and_confirm(cand, log_dir, login, outcome)
     else:
         ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run or args.no_post)
+    if ok and not outcome.skipped and facts is not None and post_from_host(args):
+        released = approve_after_post(cand, facts, log_dir, dry_run=args.dry_run)
+        if released:
+            print(f"approved  {cand.repo}#{cand.number}  runs={','.join(map(str, released))}", file=sys.stderr)
     status = ("defer" if deferred else "skip") if outcome.skipped else ("ok" if ok else "FAILED")
     detail = f"  {reason}" if reason else ""
     print(f"{status}  {cand.repo}#{cand.number}  {label}  log={outcome.log}{detail}", file=sys.stderr)
@@ -1480,6 +1535,7 @@ def review_selected(
             skips=skips,
             deferrals=deferrals or {},
             cache=cache,
+            facts=facts_by_pr.get((cand.repo, cand.number)),
         ):
             failures += 1
         reviewed += 1

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import pathlib
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -2298,3 +2299,236 @@ def test_review_candidate_records_a_deferral_while_ci_waits(sut, mocker, tmp_pat
 
     assert deferrals["openSUSE/qem-bot#744"]["head"] == "3f987d4"
     assert sut.load_deferrals(tmp_path / sut.DEFER_LEDGER) == deferrals
+
+
+@pytest.mark.parametrize(
+    ("association", "verdict", "repo", "expected"),
+    [
+        ("FIRST_TIME_CONTRIBUTOR", "APPROVE", "openSUSE/qem-bot", True),
+        ("CONTRIBUTOR", "APPROVE", "openSUSE/qem-bot", True),
+        ("NONE", "APPROVE", "openSUSE/qem-bot", False),
+        ("MEMBER", "APPROVE", "openSUSE/qem-bot", False),
+        ("FIRST_TIME_CONTRIBUTOR", "REQUEST_CHANGES", "openSUSE/qem-bot", False),
+        ("FIRST_TIME_CONTRIBUTOR", "COMMENT", "openSUSE/qem-bot", False),
+        ("FIRST_TIME_CONTRIBUTOR", "APPROVE", "os-autoinst/openQA", False),
+    ],
+)
+def test_may_approve_run_needs_all_four_conditions(sut, association, verdict, repo, expected):
+    facts = make_facts(sut, repo=repo, number=744)
+    facts = sut.PrFacts(**{**facts.__dict__, "author_association": association})
+
+    assert sut.may_approve_run(facts, verdict=verdict, repos=frozenset({"openSUSE/qem-bot"})) is expected
+
+
+def test_facts_from_node_reads_the_author_association(sut):
+    node = {
+        "number": 744,
+        "repository": {"nameWithOwner": "openSUSE/qem-bot"},
+        "author": {"login": "newcomer"},
+        "authorAssociation": "FIRST_TIME_CONTRIBUTOR",
+        "headRefOid": "abc",
+        "commits": {"nodes": []},
+        "reviews": {"nodes": []},
+    }
+
+    assert sut.facts_from_node(node, "bot").author_association == "FIRST_TIME_CONTRIBUTOR"
+
+
+def test_held_run_ids_lists_only_runs_waiting_for_approval(sut, mocker):
+    runs = [
+        {"id": 11, "name": "ci", "status": "completed", "conclusion": "action_required"},
+        {"id": 12, "name": "ci", "status": "completed", "conclusion": "success"},
+        {"id": 13, "name": "checklist", "status": "completed", "conclusion": "success"},
+    ]
+    mocker.patch.object(sut, "head_runs", return_value=runs)
+
+    assert sut.held_run_ids("openSUSE/qem-bot", "abc") == [11]
+
+
+def test_approve_held_runs_calls_the_approve_endpoint_for_each_held_run(sut, mocker):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+        "head": "abc",
+    })
+    mocker.patch.object(sut, "held_run_ids", return_value=[11, 12])
+    run = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stderr=""))
+
+    released = sut.approve_held_runs(facts, verdict="APPROVE", dry_run=False)
+
+    assert released == [11, 12]
+    calls = [call.args[0] for call in run.call_args_list]
+    assert calls == [
+        ["gh-as-bot", "api", "repos/openSUSE/qem-bot/actions/runs/11/approve", "-X", "POST"],
+        ["gh-as-bot", "api", "repos/openSUSE/qem-bot/actions/runs/12/approve", "-X", "POST"],
+    ]
+
+
+def test_approve_held_runs_does_nothing_in_a_dry_run(sut, mocker):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+    })
+    run = mocker.patch.object(sut, "run")
+
+    assert sut.approve_held_runs(facts, verdict="APPROVE", dry_run=True) == []
+    run.assert_not_called()
+
+
+def test_approve_held_runs_does_nothing_for_an_unqualified_pr(sut, mocker):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "MEMBER",
+    })
+    run = mocker.patch.object(sut, "run")
+
+    assert sut.approve_held_runs(facts, verdict="APPROVE", dry_run=False) == []
+    run.assert_not_called()
+
+
+def test_approve_held_runs_reports_a_refused_approval_and_keeps_going(sut, mocker, capsys):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "CONTRIBUTOR",
+        "head": "abc",
+    })
+    mocker.patch.object(sut, "held_run_ids", return_value=[11, 12])
+    run = mocker.patch.object(
+        sut, "run", side_effect=[MagicMock(returncode=1, stderr="403"), MagicMock(returncode=0, stderr="")]
+    )
+
+    assert sut.approve_held_runs(facts, verdict="APPROVE", dry_run=False) == [12]
+    assert "run=11 failed: 403" in capsys.readouterr().err
+    assert run.call_count == 2
+
+
+def test_approve_after_post_releases_nothing_when_the_handover_is_unreadable(sut, mocker, tmp_path):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+    })
+    mocker.patch.object(sut, "read_handover", side_effect=RuntimeError("no handover"))
+    approve = mocker.patch.object(sut, "approve_held_runs")
+
+    assert (
+        sut.approve_after_post(make_candidate(sut, repo="openSUSE/qem-bot", number=744), facts, tmp_path, dry_run=False)
+        == []
+    )
+    approve.assert_not_called()
+
+
+def test_workflow_write_verbs_reach_only_the_approve_endpoint(sut):
+    """Every workflow write endpoint the batch can build is the approve call; a re-run or a dispatch is never built."""
+    source = pathlib.Path(sut.__file__).read_text(encoding="utf-8")
+    for forbidden in ("/rerun", "/rerun-failed-jobs", "/cancel", "/dispatches", "/enable", "/disable"):
+        assert forbidden not in source, forbidden
+    assert source.count("/actions/runs/{run_id}/approve") == 1
+
+
+def test_review_candidate_reports_an_approved_run_after_a_confirmed_post(sut, mocker, tmp_path, capsys):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+    })
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True))
+    mocker.patch.object(sut, "post_from_host", return_value=True)
+    mocker.patch.object(sut, "post_and_confirm", return_value=(True, ""))
+    mocker.patch.object(sut, "approve_after_post", return_value=[11])
+    args = argparse.Namespace(
+        runner="pi",
+        dry_run=False,
+        model="",
+        auto=False,
+        runner_args=[],
+        timeout=1,
+        no_post=False,
+        no_clone=False,
+        roots=[],
+        log_dir="",
+        handover=True,
+    )
+
+    assert (
+        sut.review_candidate(
+            cand,
+            make_state(sut, head="abc"),
+            ("C3", "2026-01-01T00:00:00Z"),
+            args=args,
+            checkouts={},
+            log_dir=tmp_path,
+            login="bot",
+            skips={},
+            cache=tmp_path,
+            facts=facts,
+        )
+        is True
+    )
+    assert "approved  openSUSE/qem-bot#744  runs=11" in capsys.readouterr().err
+
+
+def test_approve_after_post_releases_nothing_when_the_handover_is_unreadable_on_disk(sut, tmp_path):
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+    })
+
+    assert (
+        sut.approve_after_post(make_candidate(sut, repo="openSUSE/qem-bot", number=744), facts, tmp_path, dry_run=False)
+        == []
+    )
+
+
+def test_review_candidate_stays_quiet_when_a_post_releases_no_run(sut, mocker, tmp_path, capsys):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "MEMBER",
+    })
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True))
+    mocker.patch.object(sut, "post_from_host", return_value=True)
+    mocker.patch.object(sut, "post_and_confirm", return_value=(True, ""))
+    mocker.patch.object(sut, "approve_after_post", return_value=[])
+    args = argparse.Namespace(
+        runner="pi",
+        dry_run=False,
+        model="",
+        auto=False,
+        runner_args=[],
+        timeout=1,
+        no_post=False,
+        no_clone=False,
+        roots=[],
+        log_dir="",
+        handover=True,
+    )
+
+    sut.review_candidate(
+        cand,
+        make_state(sut, head="abc"),
+        ("C3", "2026-01-01T00:00:00Z"),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips={},
+        cache=tmp_path,
+        facts=facts,
+    )
+
+    assert "approved" not in capsys.readouterr().err
+
+
+def test_approve_after_post_reads_the_verdict_and_releases_the_runs(sut, mocker, tmp_path):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    facts = sut.PrFacts(**{
+        **make_facts(sut, repo="openSUSE/qem-bot", number=744).__dict__,
+        "author_association": "FIRST_TIME_CONTRIBUTOR",
+    })
+    mocker.patch.object(sut, "read_handover", return_value=MagicMock(event="APPROVE"))
+    approve = mocker.patch.object(sut, "approve_held_runs", return_value=[11])
+
+    assert sut.approve_after_post(cand, facts, tmp_path, dry_run=False) == [11]
+    approve.assert_called_once_with(facts, verdict="APPROVE", dry_run=False)
