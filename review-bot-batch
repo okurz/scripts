@@ -81,6 +81,8 @@ REVIEW_ENTRY_FIELDS = 3
 JQ_REVIEWS = '.[] | "\\(.user.login)\\t\\(.state)\\t\\(.commit_id)"'
 SKIP_MARKER = "--- REVIEW SKIPPED"
 SKIP_LEDGER = "skipped.json"
+DEFER_LEDGER = "deferred.json"
+DEFER_RETRY_S = 1800
 WAITS_FILE = "waits.csv"
 WAIT_HEADER = "# v2 stamp,repo,number,cycle,class,owed_since,wait_seconds"
 WAIT_COLUMNS_V2 = 7
@@ -547,6 +549,40 @@ def save_skips(path: Path, skips: dict[str, str]) -> None:
     path.write_text(json.dumps(skips, indent=0, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def load_deferrals(path: Path) -> dict[str, dict[str, str]]:
+    """Read the deferred heads with the stamp of each deferral; a missing or malformed cache is empty."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: row
+        for key, row in data.items()
+        if isinstance(row, dict) and isinstance(row.get("head"), str) and isinstance(row.get("at"), str)
+    }
+
+
+def save_deferrals(path: Path, deferrals: dict[str, dict[str, str]]) -> None:
+    """Persist the deferrals so a restarted watch does not re-review a held head at once."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(deferrals, indent=0, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def record_deferral(path: Path, cand: Candidate, state: PrState, deferrals: dict[str, dict[str, str]]) -> None:
+    """Remember that CI held this head; the cooldown in ``owed_work`` keeps it from a session every cycle."""
+    deferrals[skip_key(cand.repo, cand.number)] = {"head": state.head, "at": stamp_now()}
+    save_deferrals(path, deferrals)
+
+
+def deferral_active(row: dict[str, str] | None, head: str, *, now: datetime, cooldown: float) -> bool:
+    """Tell whether a deferred head is still inside its cooldown; a new head or an old stamp is not."""
+    if row is None or row["head"] != head:
+        return False
+    return (now - parse_stamp(row["at"])).total_seconds() < cooldown
+
+
 def record_skip(path: Path, cand: Candidate, state: PrState, skips: dict[str, str]) -> None:
     """Remember that this head needs no review; a new head makes the PR eligible again."""
     skips[skip_key(cand.repo, cand.number)] = state.head
@@ -687,9 +723,13 @@ def owed_work(
     only_blocked: bool = False,
     recheck: bool = False,
     shard: tuple[int, int] | None = None,
+    deferrals: dict[str, dict[str, str]] | None = None,
+    now: datetime | None = None,
+    cooldown: float = DEFER_RETRY_S,
 ) -> tuple[list[Candidate], dict[tuple[str, int], tuple[str, str]]]:
     """Return the PRs that owe the bot work and, per PR, the urgency class and the owed-since stamp."""
     owed: dict[tuple[str, int], tuple[str, str]] = {}
+    clock = now or datetime.now(UTC)
     for facts in found:
         if facts.is_draft or facts.author == login or (not include_bots and facts.author.endswith("[bot]")):
             continue
@@ -699,6 +739,9 @@ def owed_work(
         if only_blocked and not state.has_bot_block:
             continue
         if not recheck and skips.get(skip_key(facts.repo, facts.number)) == state.head:
+            continue
+        held = (deferrals or {}).get(skip_key(facts.repo, facts.number))
+        if not recheck and deferral_active(held, state.head, now=clock, cooldown=cooldown):
             continue
         due = obligation(facts, cutoff=cutoff) or (("C5", facts.updated_at) if recheck else None)
         if due:
@@ -1257,6 +1300,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--dry-run", action="store_true", help="print each draft instead of posting (default: post)")
     parser.add_argument(
+        "--defer-retry",
+        type=float,
+        default=DEFER_RETRY_S,
+        metavar="SECONDS",
+        help="wait this long before asking again about a head whose CI is held for approval (default: %(default)s)",
+    )
+    parser.add_argument(
         "--recheck",
         action="store_true",
         help="also review heads the bot already reviewed or skipped as having nothing new",
@@ -1342,6 +1392,7 @@ def review_candidate(
     login: str,
     skips: dict[str, str],
     cache: Path,
+    deferrals: dict[str, dict[str, str]] | None = None,
 ) -> bool:
     """Review one candidate and return whether its head now needs no further review."""
     label = f"{owed[0]} {format_wait(wait_seconds(owed[1]))}"
@@ -1367,6 +1418,8 @@ def review_candidate(
     deferred = outcome.skipped and checks_pending(head_runs(cand.repo, state.head))
     if outcome.skipped and not deferred:
         record_skip(cache / SKIP_LEDGER, cand, state, skips)
+    if deferred:
+        record_deferral(cache / DEFER_LEDGER, cand, state, deferrals if deferrals is not None else {})
     if not args.dry_run:
         record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name)
     if outcome.reason:
@@ -1390,6 +1443,7 @@ def review_selected(
     login: str,
     skips: dict[str, str],
     cache: Path,
+    deferrals: dict[str, dict[str, str]] | None = None,
 ) -> int:
     """Review the selected PRs serially and return the number of failures."""
     roots = [Path(root).expanduser() for root in args.roots] or list(DEFAULT_ROOTS)
@@ -1424,6 +1478,7 @@ def review_selected(
             log_dir=log_dir,
             login=login,
             skips=skips,
+            deferrals=deferrals or {},
             cache=cache,
         ):
             failures += 1
@@ -1471,10 +1526,13 @@ def run_cycle(args: argparse.Namespace) -> int:
         print(f"census failed: {err}", file=sys.stderr)
         return 1
     skips = load_skips(cache / SKIP_LEDGER)
+    deferrals = load_deferrals(cache / DEFER_LEDGER)
     candidates, owed = owed_work(
         found,
         login,
         skips=skips,
+        deferrals=deferrals,
+        cooldown=args.defer_retry,
         cutoff=stamp_days_ago(FRESH_DAYS),
         include_bots=args.include_bots,
         only_blocked=args.only_blocked,
@@ -1493,7 +1551,9 @@ def run_cycle(args: argparse.Namespace) -> int:
         return 0
     mode = "dry-run" if args.dry_run else "post"
     print(f"{len(selected)} PR(s), mode={mode}, reviewer={login}", file=sys.stderr)
-    failures = review_selected(selected, owed, found, args=args, login=login, skips=skips, cache=cache)
+    failures = review_selected(
+        selected, owed, found, args=args, login=login, skips=skips, cache=cache, deferrals=deferrals
+    )
     print(f"done: {len(selected) - failures} ok, {failures} failed", file=sys.stderr)
     report_waits(cache)
     return 1 if failures else 0

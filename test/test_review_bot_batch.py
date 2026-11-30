@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -2172,3 +2173,128 @@ def test_review_candidate_records_a_skip_once_ci_finished(sut, mocker, tmp_path)
     )
 
     assert skips == {"openSUSE/qem-bot#744": "9bf1372"}
+
+
+def test_deferral_active_holds_the_same_head_inside_the_cooldown(sut):
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+    row = {"head": "abc", "at": "2026-11-30T11:45:00Z"}
+
+    assert sut.deferral_active(row, "abc", now=now, cooldown=1800) is True
+
+
+def test_deferral_active_releases_the_head_once_the_cooldown_has_passed(sut):
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+    row = {"head": "abc", "at": "2026-11-30T11:29:00Z"}
+
+    assert sut.deferral_active(row, "abc", now=now, cooldown=1800) is False
+
+
+def test_deferral_active_releases_a_new_head_at_once(sut):
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+    row = {"head": "abc", "at": "2026-11-30T11:59:00Z"}
+
+    assert sut.deferral_active(row, "def", now=now, cooldown=1800) is False
+
+
+def test_deferral_active_is_false_without_a_record(sut):
+    assert sut.deferral_active(None, "abc", now=datetime.now(UTC), cooldown=1800) is False
+
+
+def test_deferral_ledger_round_trip_and_malformed_cache(sut, tmp_path):
+    path = tmp_path / "deferred.json"
+    deferrals = {"o/r#7": {"head": "abc", "at": "2026-11-30T11:00:00Z"}}
+    sut.save_deferrals(path, deferrals)
+
+    assert sut.load_deferrals(path) == deferrals
+
+    path.write_text('{"o/r#7": "not a row", "o/r#8": {"head": 1}}', encoding="utf-8")
+    assert sut.load_deferrals(path) == {}
+
+    path.write_text("[1, 2]", encoding="utf-8")
+    assert sut.load_deferrals(path) == {}
+
+    path.write_text("not json", encoding="utf-8")
+    assert sut.load_deferrals(path) == {}
+
+
+def test_record_deferral_keys_the_head_and_stamps_it(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "stamp_now", return_value="2026-11-30T11:00:00Z")
+    path = tmp_path / "deferred.json"
+    deferrals: dict[str, dict[str, str]] = {}
+
+    sut.record_deferral(path, make_candidate(sut, number=744, repo="o/r"), make_state(sut, head="abc"), deferrals)
+
+    assert deferrals == {"o/r#744": {"head": "abc", "at": "2026-11-30T11:00:00Z"}}
+    assert sut.load_deferrals(path) == deferrals
+
+
+def test_owed_work_holds_a_deferred_head_during_its_cooldown(sut):
+    facts = make_facts(sut, head="abc", repo="o/r", number=3)
+    deferrals = {"o/r#3": {"head": "abc", "at": "2026-11-30T11:50:00Z"}}
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+    candidates, owed = sut.owed_work([facts], "bot", skips={}, cutoff="2026-01-01", deferrals=deferrals, now=now)
+
+    assert candidates == []
+    assert owed == {}
+
+
+def test_owed_work_reviews_a_deferred_head_after_the_cooldown(sut):
+    facts = make_facts(sut, head="abc", repo="o/r", number=3)
+    deferrals = {"o/r#3": {"head": "abc", "at": "2026-11-30T10:00:00Z"}}
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+    candidates, _owed = sut.owed_work([facts], "bot", skips={}, cutoff="2026-01-01", deferrals=deferrals, now=now)
+
+    assert [cand.number for cand in candidates] == [3]
+
+
+def test_owed_work_recheck_ignores_a_deferral(sut):
+    facts = make_facts(sut, head="abc", repo="o/r", number=3)
+    deferrals = {"o/r#3": {"head": "abc", "at": "2026-11-30T11:59:00Z"}}
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+    candidates, _owed = sut.owed_work(
+        [facts], "bot", skips={}, cutoff="2026-01-01", recheck=True, deferrals=deferrals, now=now
+    )
+
+    assert [cand.number for cand in candidates] == [3]
+
+
+def test_review_candidate_records_a_deferral_while_ci_waits(sut, mocker, tmp_path):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    deferrals: dict[str, dict[str, str]] = {}
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True))
+    mocker.patch.object(
+        sut, "head_runs", return_value=[{"name": "ci", "status": "completed", "conclusion": "action_required"}]
+    )
+    mocker.patch.object(sut, "confirm_posted", return_value=(True, ""))
+    args = argparse.Namespace(
+        runner="pi",
+        dry_run=False,
+        model="",
+        auto=False,
+        runner_args=[],
+        timeout=1,
+        no_post=True,
+        no_clone=False,
+        roots=[],
+        log_dir="",
+    )
+
+    sut.review_candidate(
+        cand,
+        make_state(sut, head="3f987d4"),
+        ("C3", "2026-01-01T00:00:00Z"),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips={},
+        cache=tmp_path,
+        deferrals=deferrals,
+    )
+
+    assert deferrals["openSUSE/qem-bot#744"]["head"] == "3f987d4"
+    assert sut.load_deferrals(tmp_path / sut.DEFER_LEDGER) == deferrals
