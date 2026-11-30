@@ -138,6 +138,10 @@ collects the runs. Only the approval and the merge are ever written — no comme
 edit or branch deletion — and a merged package is checked once, 30 minutes later, with a read-only
 `osc meta pkg devel:languages:perl`.
 
+It runs unattended from `src-review.timer` in `~/.config/systemd/user/` (10:03 and 10:57 daily,
+`--merge --digest` wrapped in `flock`), so the digest is the review surface. Every mode reads the
+ledger, so a `--dry-run` reports the day's merge budget and the heads still waiting for a merge.
+
 ## Development and testing
 
 Python dependencies and virtual environments are managed using [uv](https://github.com/astral-sh/uv).
