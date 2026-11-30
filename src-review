@@ -34,7 +34,7 @@ DEFAULT_ORGS = ("perl",)
 DEFAULT_ACTOR = "okurz"
 DEFAULT_MAX_DIFF_LINES = 2000
 DEFAULT_MAX_MERGES_PER_RUN = 10
-DEFAULT_MAX_MERGES_PER_DAY = 3
+DEFAULT_MAX_MERGES_PER_DAY = 100
 DEFAULT_SETTLE_MINUTES = 15
 DEFAULT_LEDGER = "~/.cache/src-review/decisions.jsonl"
 DEFAULT_DIGEST = "~/.cache/src-review/digest.md"
@@ -1164,6 +1164,7 @@ def main(
         report(rows, orgs_used, as_json=as_json)
         return
     ledger_file = ledger_path.expanduser()
+    ledger = load_ledger(ledger_file)
     token = load_token(token_file.expanduser())
     headers = {"Authorization": f"token {token}"}
     with httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=REQUEST_TIMEOUT_S) as client:
@@ -1172,7 +1173,7 @@ def main(
                 client=client,
                 policy=policy,
                 ledger_path=ledger_file,
-                ledger=load_ledger(ledger_file),
+                ledger=ledger,
                 now=now,
                 approve=approve,
                 merge=merge,
@@ -1180,10 +1181,9 @@ def main(
             if approve or merge
             else None
         )
-        context = Context(now=now, merges_today=merges_today(run.ledger, now) if run is not None else 0)
+        context = Context(now=now, merges_today=merges_today(ledger, now))
         pulls = fetch_pulls(client, orgs_used, only, record_dir)
-        if run is not None:
-            pulls.extend(pending_pulls(client, run.ledger, pulls))
+        pulls.extend(pending_pulls(client, ledger, pulls))
         rows = rows_from_pulls(pulls, policy, context, run)
         if check_token:
             report_token(client, rows)

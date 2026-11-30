@@ -718,6 +718,7 @@ RULE_CASES: list[dict[str, Any]] = [
     {
         "id": "G9 refuses a day above the daily cap",
         "mutate": lambda _pull: None,
+        "policy": {"max_merges_per_day": 3},
         "ctx": {"merges_today": 3},
         "expected": "G9 caps: 3 merges per day reached",
     },
@@ -766,6 +767,29 @@ def test_report_prints_json_with_the_orgs(sut, capsys):
         "orgs": ["perl", "devel"],
         "rows": [{"pull": "perl/a!2", "action": "merge", "reasons": [], "facts": {"head_sha": "abc"}}],
     }
+
+
+def test_cli_dry_run_reports_the_daily_cap_from_the_ledger(sut, good, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    ledger = tmp_path / "decisions.jsonl"
+    ledger.write_text("\n".join(json.dumps(merge_state(pull=number)) for number in (2, 3, 4)) + "\n")
+
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--ledger", str(ledger), "--max-merges-per-day", "3"])
+
+    assert result.exit_code == 0
+    assert result.output == f"escalate {REPO}!1: G9 caps: 3 merges per day reached\n"
+
+
+def test_cli_dry_run_writes_no_ledger_row(sut, good, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    ledger = tmp_path / "decisions.jsonl"
+
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--ledger", str(ledger)])
+
+    assert result.exit_code == 0
+    assert not ledger.exists()
 
 
 def test_cli_refuses_to_run_without_a_mode(sut):
@@ -828,19 +852,22 @@ def test_cli_snapshots_the_named_pull_requests_and_records_them(sut, fake_httpx,
     mocker.patch.object(sut, "load_token", return_value="tok")
     register_pull(fake_httpx)
 
-    result = CliRunner().invoke(sut.app, ["--dry-run", "--only", f"{REPO}!1", "--record", str(tmp_path)])
+    result = CliRunner().invoke(
+        sut.app,
+        ["--dry-run", "--only", f"{REPO}!1", "--record", str(tmp_path), "--ledger", str(tmp_path / "ledger.jsonl")],
+    )
 
     assert result.exit_code == 0
     assert result.output == f"escalate {REPO}!1: G2 files: changed files are []\n"
     assert json.loads((tmp_path / REPO / "1.json").read_text())["repo"] == REPO
 
 
-def test_cli_snapshots_the_search_queue(sut, fake_httpx, mocker):
+def test_cli_snapshots_the_search_queue(sut, fake_httpx, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     register_pull(fake_httpx)
     fake_httpx.on("/api/v1/repos/issues/search", json_body=[{"repository": {"full_name": REPO}, "number": 1}])
 
-    result = CliRunner().invoke(sut.app, ["--dry-run", "--json"])
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--json", "--ledger", str(tmp_path / "ledger.jsonl")])
 
     assert result.exit_code == 0
     assert json.loads(result.output)["rows"] == [
@@ -869,10 +896,10 @@ def merge_decision(sut, good) -> Any:
     return decision
 
 
-def make_run(sut, client, tmp_path, *, merge: bool = True, ledger: dict | None = None) -> Any:
+def make_run(sut, client, tmp_path, *, merge: bool = True, ledger: dict | None = None, **policy: Any) -> Any:
     return sut.Run(
         client=client,
-        policy=sut.Policy(),
+        policy=sut.Policy(**policy),
         ledger_path=tmp_path / "decisions.jsonl",
         ledger={} if ledger is None else ledger,
         now=NOW,
@@ -1071,7 +1098,7 @@ def test_apply_respects_the_daily_merge_cap(sut, good, fake_httpx, tmp_path):
     }
 
     with httpx.Client(base_url="https://src.opensuse.org") as client:
-        run = make_run(sut, client, tmp_path)
+        run = make_run(sut, client, tmp_path, max_merges_per_day=3)
         run.ledger.update(ledger)
         outcome = run.apply(good, merge_decision(sut, good))
 
@@ -1221,26 +1248,26 @@ def test_cli_approves_only(sut, good, fake_httpx, mocker, tmp_path):
     assert result.output == f"approved {REPO}!1\n"
 
 
-def test_cli_check_token_reports_the_permissions(sut, good, fake_httpx, mocker):
+def test_cli_check_token_reports_the_permissions(sut, good, fake_httpx, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     mocker.patch.object(sut, "fetch_pulls", return_value=[good])
     fake_httpx.on("/api/v1/user", json_body={"login": "okurz"})
     fake_httpx.on(f"/api/v1/repos/{REPO}", json_body={"permissions": {"admin": False, "push": True, "pull": True}})
 
-    result = CliRunner().invoke(sut.app, ["--check-token"])
+    result = CliRunner().invoke(sut.app, ["--check-token", "--ledger", str(tmp_path / "ledger.jsonl")])
 
     assert result.exit_code == 0
     assert "acting as okurz on https://src.opensuse.org" in result.output
     assert f"{REPO}: admin=False push=True pull=True" in result.output
 
 
-def test_cli_check_token_fails_without_push(sut, good, fake_httpx, mocker):
+def test_cli_check_token_fails_without_push(sut, good, fake_httpx, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     mocker.patch.object(sut, "fetch_pulls", return_value=[good])
     fake_httpx.on("/api/v1/user", json_body={"login": "okurz"})
     fake_httpx.on(f"/api/v1/repos/{REPO}", json_body={"permissions": {"admin": False, "push": False, "pull": True}})
 
-    result = CliRunner().invoke(sut.app, ["--check-token"])
+    result = CliRunner().invoke(sut.app, ["--check-token", "--ledger", str(tmp_path / "ledger.jsonl")])
 
     assert result.exit_code == 3
     assert "error: the token cannot push to 1 repo(s)" in result.output
