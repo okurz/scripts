@@ -12,6 +12,11 @@ session runs serially in the matching local checkout; a PR the bot still blocks 
 a comment instead of a second block, while a new head gets a full verdict so the bot can lift its
 own block. A session that finds nothing new posts no review and ends with ``--- REVIEW
 SKIPPED``; its head is recorded in ``<cache>/skipped.json`` so a later cycle does not ask again.
+A skip is recorded only once the head's CI is finished: while a workflow run of the head is held
+for approval (``action_required``) or still running, the cycle prints ``defer`` and records the
+head in ``<cache>/deferred.json`` instead, and ``--defer-retry`` (default 1800 s) keeps it from
+costing a session every cycle. A review that resolves to ``APPROVE`` may release the held run of a
+first-time contributor in an allowlisted repository (``APPROVAL_REPOS``) and re-read the CI after.
 The runner defaults to ``pi --no-mcp -p "/review-as-bot <url> --post"``; ``--runner opencode`` uses
 ``opencode run --command review-as-bot`` instead. The nested runner gets an allowlisted environment
 instead of the caller's. Posting is the default; ``--dry-run``
