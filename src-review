@@ -32,6 +32,10 @@ DEFAULT_BASE_URL = "https://src.opensuse.org"
 DEFAULT_TOKEN_FILE = "~/.gitea_src_opensuse_org_token_public_rw"
 DEFAULT_ORGS = ("perl",)
 DEFAULT_ACTOR = "okurz"
+DEFAULT_MAX_DIFF_LINES = 2000
+DEFAULT_MAX_MERGES_PER_RUN = 10
+DEFAULT_MAX_MERGES_PER_DAY = 3
+DEFAULT_SETTLE_MINUTES = 15
 DEFAULT_LEDGER = "~/.cache/src-review/decisions.jsonl"
 DEFAULT_DIGEST = "~/.cache/src-review/digest.md"
 OBS_PROJECT = "devel:languages:perl"
@@ -98,14 +102,13 @@ class Policy:
     """Every threshold and allowlist the rule table reads."""
 
     actor: str = DEFAULT_ACTOR
-    orgs: tuple[str, ...] = DEFAULT_ORGS
     merge_orgs: frozenset[str] = frozenset(DEFAULT_ORGS)
     update_bots: frozenset[str] = frozenset({"cpanmirror", "autogits-devel"})
     never: frozenset[str] = frozenset()
-    max_diff_lines: int = 2000
-    max_merges: int = 10
-    max_merges_per_day: int = 3
-    settle_minutes: int = 15
+    max_diff_lines: int = DEFAULT_MAX_DIFF_LINES
+    max_merges: int = DEFAULT_MAX_MERGES_PER_RUN
+    max_merges_per_day: int = DEFAULT_MAX_MERGES_PER_DAY
+    settle_minutes: int = DEFAULT_SETTLE_MINUTES
 
 
 @dataclass(frozen=True)
@@ -180,6 +183,11 @@ def parse_label(label: str) -> PullRef:
 def pull_label(pull: dict[str, Any]) -> str:
     """Return the repo!number reference of a snapshot."""
     return f"{pull['repo']}!{pull['number']}"
+
+
+def pulls_path(ref: PullRef) -> str:
+    """Return the API path of one pull request."""
+    return f"/api/v1/repos/{ref.repo}/pulls/{ref.number}"
 
 
 def moment(stamp: str) -> datetime:
@@ -347,7 +355,7 @@ def build_url(pull: dict[str, Any]) -> str:
 
 
 def normalize_cpan_version(cpan_version: str) -> str:
-    """Return the rpm-ordered version of a CPAN version, as cpanspec writes it."""
+    """Return the rpm-ordered version of a CPAN version, as cpanspec writes it (`1.28` -> `1.280.0`)."""
     completed = subprocess.run(
         ["perl", "-Mversion", "-e", "print version->parse($ARGV[0])->normal", cpan_version],
         capture_output=True,
@@ -649,7 +657,7 @@ def approval_body(label: str, facts: dict[str, Any]) -> str:
 
 def post_approval(client: httpx.Client, ref: PullRef, label: str, facts: dict[str, Any], actor: str) -> str | None:
     """Approve the head and return why the approval is not visible, if it is not."""
-    reviews_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}/reviews"
+    reviews_path = f"{pulls_path(ref)}/reviews"
     approval = {"event": "APPROVED", "body": approval_body(label, facts), "commit_id": facts["head_sha"]}
     try:
         request(client, "POST", reviews_path, approval)
@@ -668,13 +676,13 @@ def post_approval(client: httpx.Client, ref: PullRef, label: str, facts: dict[st
 
 def post_merge(client: httpx.Client, ref: PullRef, head: str) -> str | None:
     """Merge the head and return why the verify re-read does not show it, if it does not."""
-    merge_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}/merge"
+    merge_path = f"{pulls_path(ref)}/merge"
     body = {"Do": MERGE_STYLE, "head_commit_id": head, "delete_branch_after_merge": False}
     try:
         request(client, "POST", merge_path, body)
     except APIError as err:
         return str(err)
-    _, merged = request(client, "GET", f"/api/v1/repos/{ref.repo}/pulls/{ref.number}")
+    _, merged = request(client, "GET", pulls_path(ref))
     if not merged.get("merged"):
         return "the pull request is not merged after the merge call"
     if merged["head"]["sha"] != head:
@@ -945,12 +953,12 @@ def reduce_file(changed: dict[str, Any]) -> dict[str, Any]:
 
 def snapshot_pull(client: httpx.Client, ref: PullRef) -> dict[str, Any]:
     """Read everything a later decision needs about one pull request."""
-    pulls_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}"
-    _, meta = request(client, "GET", pulls_path)
-    _, commits = request(client, "GET", f"{pulls_path}/commits")
+    path = pulls_path(ref)
+    _, meta = request(client, "GET", path)
+    _, commits = request(client, "GET", f"{path}/commits")
     _, comments = request(client, "GET", f"/api/v1/repos/{ref.repo}/issues/{ref.number}/comments")
-    _, reviews = request(client, "GET", f"{pulls_path}/reviews")
-    _, files = request(client, "GET", f"{pulls_path}/files")
+    _, reviews = request(client, "GET", f"{path}/reviews")
+    _, files = request(client, "GET", f"{path}/files")
     return {
         "repo": ref.repo,
         "number": ref.number,
@@ -959,7 +967,7 @@ def snapshot_pull(client: httpx.Client, ref: PullRef) -> dict[str, Any]:
         "comments": [reduce_comment(comment) for comment in comments],
         "reviews": [reduce_review(review) for review in reviews],
         "files": [reduce_file(changed) for changed in files],
-        DIFF_KEY: request_text(client, "GET", f"{pulls_path}.diff"),
+        DIFF_KEY: request_text(client, "GET", f"{path}.diff"),
     }
 
 
@@ -1030,10 +1038,10 @@ def main(
     actor: str = typer.Option(DEFAULT_ACTOR, "--actor", help="My login, whose objection blocks a merge."),
     merge_orgs: list[str] = typer.Option([], "--merge-orgs", help="Orgs the merge may act on."),
     never: list[str] = typer.Option([], "--never", help="Packages that never merge, after a bad merge."),
-    max_diff_lines: int = typer.Option(2000, "--max-diff-lines", help="Largest diff G9 accepts."),
-    limit: int = typer.Option(10, "--limit", help="Merge cap per run."),
-    max_merges_per_day: int = typer.Option(3, "--max-merges-per-day", help="Daily merge cap."),
-    settle_minutes: int = typer.Option(15, "--settle-minutes", help="Minutes a PR must be idle (G10)."),
+    max_diff_lines: int = typer.Option(DEFAULT_MAX_DIFF_LINES, "--max-diff-lines", help="Largest diff G9 accepts."),
+    limit: int = typer.Option(DEFAULT_MAX_MERGES_PER_RUN, "--limit", help="Merge cap per run."),
+    max_merges_per_day: int = typer.Option(DEFAULT_MAX_MERGES_PER_DAY, "--max-merges-per-day", help="Daily merge cap."),
+    settle_minutes: int = typer.Option(DEFAULT_SETTLE_MINUTES, "--settle-minutes", help="Minutes a PR must be idle."),
     approve: bool = typer.Option(False, "--approve", help="Post the approval, change nothing else."),
     merge: bool = typer.Option(False, "--merge", help="Approve and then merge."),
     check_token: bool = typer.Option(False, "--check-token", help="Report the token's permissions and exit."),
@@ -1059,7 +1067,6 @@ def main(
     orgs_used = orgs or list(DEFAULT_ORGS)
     policy = Policy(
         actor=actor,
-        orgs=tuple(orgs_used),
         merge_orgs=frozenset(merge_orgs or orgs_used),
         never=frozenset(never),
         max_diff_lines=max_diff_lines,
