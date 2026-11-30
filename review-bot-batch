@@ -503,6 +503,28 @@ def pr_state(cand: Candidate, login: str) -> PrState:
     )
 
 
+PENDING_RUN_STATES = frozenset({"action_required", "queued", "in_progress", "waiting", "requested", "pending"})
+
+
+def head_runs(repo: str, head: str) -> list[dict[str, Any]]:
+    """Return the workflow runs of one head commit; an unreadable answer counts as none."""
+    res = run(["gh-as-bot", "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=100"])
+    if res.returncode != 0:
+        return []
+    return list(json.loads(res.stdout or "{}").get("workflow_runs") or [])
+
+
+def checks_pending(runs: list[dict[str, Any]], *, pr_workflows: frozenset[str] = frozenset({"ci"})) -> bool:
+    """Tell whether a head still waits on CI that a human has not yet released or that has not finished.
+
+    A run held for approval shows as ``action_required`` and produces no check run, so the check rollup
+    cannot see it; the run list is the source of truth.
+    """
+    if not any(run.get("name") in pr_workflows for run in runs):
+        return True
+    return any(run.get("status") in PENDING_RUN_STATES or run.get("conclusion") == "action_required" for run in runs)
+
+
 def skip_key(repo: str, number: int) -> str:
     """Return the cache key that records a deliberately skipped PR."""
     return f"{repo}#{number}"
@@ -1342,7 +1364,8 @@ def review_candidate(
     except RuntimeError as err:
         print(f"FAILED  {cand.repo}#{cand.number}: {err}", file=sys.stderr)
         return False
-    if outcome.skipped:
+    deferred = outcome.skipped and checks_pending(head_runs(cand.repo, state.head))
+    if outcome.skipped and not deferred:
         record_skip(cache / SKIP_LEDGER, cand, state, skips)
     if not args.dry_run:
         record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name)
@@ -1352,7 +1375,7 @@ def review_candidate(
         ok, reason = post_and_confirm(cand, log_dir, login, outcome)
     else:
         ok, reason = confirm_posted(cand, login, outcome, dry_run=args.dry_run or args.no_post)
-    status = "skip" if outcome.skipped else ("ok" if ok else "FAILED")
+    status = ("defer" if deferred else "skip") if outcome.skipped else ("ok" if ok else "FAILED")
     detail = f"  {reason}" if reason else ""
     print(f"{status}  {cand.repo}#{cand.number}  {label}  log={outcome.log}{detail}", file=sys.stderr)
     return ok

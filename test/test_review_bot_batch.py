@@ -1618,6 +1618,7 @@ def test_main_counts_a_posted_review_after_a_timeout_as_ok(sut, tmp_path, mocker
 def test_main_counts_a_skipped_session_as_ok_and_records_the_head(sut, tmp_path, mocker, capsys):
     patch_cycle(sut, mocker, [make_facts(sut, head="abc123")], checkouts={"os-autoinst/openQA": tmp_path})
     mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True, log="/log/1"))
+    mocker.patch.object(sut, "head_runs", return_value=[{"name": "ci", "status": "completed", "conclusion": "success"}])
     mocker.patch.object(sut, "pr_state", side_effect=AssertionError("a skip needs no API lookup"))
     code = sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs")])
     assert code == 0
@@ -2060,3 +2061,114 @@ def test_run_review_points_the_report_at_the_log_dir(sut, tmp_path, mocker):
     cand = make_candidate(sut)
     sut.run_review(cand, tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
     assert proc.call_args.kwargs["env"]["REVIEW_BOT_REPORT"] == str(tmp_path / f"{cand.slug}.report.md")
+
+
+def test_checks_pending_treats_an_unapproved_ci_run_as_pending(sut):
+    runs = [
+        {"name": "ci", "status": "completed", "conclusion": "action_required"},
+        {"name": ".github/workflows/checklist.yml", "status": "completed", "conclusion": "success"},
+    ]
+
+    assert sut.checks_pending(runs) is True
+
+
+def test_checks_pending_treats_a_running_ci_run_as_pending(sut):
+    assert sut.checks_pending([{"name": "ci", "status": "in_progress", "conclusion": None}]) is True
+
+
+def test_checks_pending_treats_a_missing_ci_run_as_pending(sut):
+    assert sut.checks_pending([{"name": "Checklist job", "status": "completed", "conclusion": "success"}]) is True
+
+
+def test_checks_pending_is_false_once_ci_finished(sut):
+    runs = [{"name": "ci", "status": "completed", "conclusion": "failure"}]
+
+    assert sut.checks_pending(runs) is False
+
+
+def test_head_runs_reads_the_runs_of_one_head(sut, mocker):
+    payload = '{"workflow_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]}'
+    run = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stdout=payload))
+
+    assert sut.head_runs("o/r", "abc") == [{"name": "ci", "status": "completed", "conclusion": "success"}]
+    assert "head_sha=abc" in run.call_args.args[0][-1]
+
+
+def test_head_runs_treats_a_failed_read_as_no_runs(sut, mocker):
+    mocker.patch.object(sut, "run", return_value=MagicMock(returncode=1, stdout=""))
+
+    assert sut.head_runs("o/r", "abc") == []
+
+
+def test_review_candidate_defers_a_skip_while_ci_waits_for_approval(sut, mocker, tmp_path):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    skips: dict[str, str] = {}
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True))
+    mocker.patch.object(
+        sut, "head_runs", return_value=[{"name": "ci", "status": "completed", "conclusion": "action_required"}]
+    )
+    mocker.patch.object(sut, "confirm_posted", return_value=(True, ""))
+    args = argparse.Namespace(
+        runner="pi",
+        dry_run=True,
+        model="",
+        auto=False,
+        runner_args=[],
+        timeout=1,
+        no_post=True,
+        no_clone=False,
+        roots=[],
+        log_dir="",
+    )
+
+    ok = sut.review_candidate(
+        cand,
+        make_state(sut, head="3f987d4"),
+        ("C3", "2026-01-01T00:00:00Z"),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips=skips,
+        cache=tmp_path,
+    )
+
+    assert ok is True
+    assert skips == {}
+    assert not (tmp_path / sut.SKIP_LEDGER).exists()
+
+
+def test_review_candidate_records_a_skip_once_ci_finished(sut, mocker, tmp_path):
+    cand = make_candidate(sut, number=744, repo="openSUSE/qem-bot")
+    skips: dict[str, str] = {}
+    mocker.patch.object(sut, "ensure_checkout", return_value=tmp_path)
+    mocker.patch.object(sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True))
+    mocker.patch.object(sut, "head_runs", return_value=[{"name": "ci", "status": "completed", "conclusion": "success"}])
+    mocker.patch.object(sut, "confirm_posted", return_value=(True, ""))
+    args = argparse.Namespace(
+        runner="pi",
+        dry_run=True,
+        model="",
+        auto=False,
+        runner_args=[],
+        timeout=1,
+        no_post=True,
+        no_clone=False,
+        roots=[],
+        log_dir="",
+    )
+
+    sut.review_candidate(
+        cand,
+        make_state(sut, head="9bf1372"),
+        ("C3", "2026-01-01T00:00:00Z"),
+        args=args,
+        checkouts={},
+        log_dir=tmp_path,
+        login="bot",
+        skips=skips,
+        cache=tmp_path,
+    )
+
+    assert skips == {"openSUSE/qem-bot#744": "9bf1372"}
