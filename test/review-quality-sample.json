@@ -1,5 +1,6 @@
 {
   "frozen": "2026-11-29",
+  "revised": "2026-11-30: mtui#923 and #924 merged, replaced by the open mtui#937 and qem-dashboard#3480",
   "why": "PRs the os-autoinst-review account reviewed recently, one per verdict class the plan asks for",
   "prs": [
     {
@@ -38,12 +39,12 @@
       "note": "COMMENTED in a second repository"
     },
     {
-      "pr": "openSUSE/mtui#923",
+      "pr": "openSUSE/mtui#937",
       "class": "cargo-uv",
-      "note": "Rust and uv repository, head moved"
+      "note": "Rust and uv repository, open head the bot skipped as nothing new"
     },
     {
-      "pr": "openSUSE/mtui#924",
+      "pr": "openSUSE/qem-dashboard#3480",
       "class": "skipped",
       "note": "the bot skipped this head as nothing new"
     },
