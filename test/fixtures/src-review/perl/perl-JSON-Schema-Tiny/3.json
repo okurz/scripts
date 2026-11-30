@@ -1,4 +1,9 @@
 {
+  "build": {
+    "meta": "<package name=\"perl-JSON-Schema-Tiny\" project=\"home:autogits_obs_staging_bot:perl:PR:1288\">\n  <scmsync>https://src.opensuse.org/perl/perl-JSON-Schema-Tiny?trackingbranch=main#962f9b7c3c04f36c76839f55ff3352853d76070e1551854f28231008d35e56c6</scmsync>\n  <url>https://src.opensuse.org/perl/_ObsPrj.git</url>\n</package>\n",
+    "project": "home:autogits_obs_staging_bot:perl:PR:1288",
+    "results": " perl-JSON-Schema-Tiny\n b  15.6 x86_64 (blocked)\n .  16.0 aarch64 (published)\n .  16.0 x86_64 (published)\n .  16.1 aarch64 (published)\n .  16.1 x86_64 (published)\n .  SLE_15_SP5 x86_64 (published)\n b  SLE_15_SP6 x86_64 (blocked)\n b  SLE_15_SP7 x86_64 (blocked)\n .  openSUSE_Tumbleweed aarch64 (published)\n .  openSUSE_Tumbleweed i586 (published)\n b  openSUSE_Tumbleweed x86_64 (blocked)\n .  pure_factory x86_64 (unpublished)\n .  pure_factory_i586 i586 (unpublished)\n\n Legend:\n  . succeeded           \n    disabled            \n  U unresolvable        \n  F failed              \n  B broken              \n  b blocked             \n  % building            \n  f finished            \n  s scheduled           \n  L locked              \n  x excluded            \n  d dispatching         \n  S signing             \n  ? buildstatus not available (only new packages)\n"
+  },
   "comments": [
     {
       "author": "autogits_obs_staging_bot",
@@ -15,14 +20,14 @@
     {
       "author_email": "timueller+perl@suse.de",
       "author_name": "cpanmirror",
-      "created": "2026-11-28T14:14:08Z",
-      "message": "Automatic update to JSON-Schema-Tiny-0.035.tar.gz\n",
-      "sha": "ec255f6bde6858fb05f17e77aac5ee0716954acb1719da123cc4f352dbcf09dd"
+      "created": "2026-11-30T16:56:22Z",
+      "message": "Automatic update to JSON-Schema-Tiny-0.036.tar.gz\n",
+      "sha": "962f9b7c3c04f36c76839f55ff3352853d76070e1551854f28231008d35e56c6"
     }
   ],
   "files": [
     {
-      "additions": 9,
+      "additions": 12,
       "deletions": 0,
       "filename": "perl-JSON-Schema-Tiny.changes",
       "status": "changed"
@@ -42,12 +47,12 @@
     {
       "additions": 3,
       "deletions": 0,
-      "filename": "JSON-Schema-Tiny-0.035.tar.gz",
+      "filename": "JSON-Schema-Tiny-0.036.tar.gz",
       "status": "added"
     }
   ],
   "meta": {
-    "additions": 15,
+    "additions": 18,
     "author": "cpanmirror",
     "base_ref": "main",
     "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
@@ -58,14 +63,14 @@
     "draft": false,
     "head_ref": "autoupdate",
     "head_repo": "cpanmirror/perl-JSON-Schema-Tiny",
-    "head_sha": "ec255f6bde6858fb05f17e77aac5ee0716954acb1719da123cc4f352dbcf09dd",
+    "head_sha": "962f9b7c3c04f36c76839f55ff3352853d76070e1551854f28231008d35e56c6",
     "mergeable": true,
     "merged": false,
     "merged_at": null,
     "repo_name": "perl-JSON-Schema-Tiny",
     "state": "open",
     "title": "Automatic update to JSON-Schema-Tiny-0.035.tar.gz",
-    "updated_at": "2026-11-29T14:00:31+01:00"
+    "updated_at": "2026-11-30T17:56:53+01:00"
   },
   "number": 3,
   "repo": "perl/perl-JSON-Schema-Tiny",

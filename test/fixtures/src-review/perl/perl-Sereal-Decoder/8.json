@@ -1,4 +1,9 @@
 {
+  "build": {
+    "meta": "<package name=\"perl-Sereal-Decoder\" project=\"home:autogits_obs_staging_bot:perl:PR:1280\">\n  <scmsync>https://src.opensuse.org/perl/perl-Sereal-Decoder?trackingbranch=main#4254b35c5b472a7c6b6d760273148b21a3dfdaeb38be3039a7f59f1e1ec084a7</scmsync>\n  <url>https://src.opensuse.org/perl/_ObsPrj.git</url>\n</package>\n",
+    "project": "home:autogits_obs_staging_bot:perl:PR:1280",
+    "results": " perl-Sereal-Decoder\n .  15.6 x86_64 (published)\n .  16.0 aarch64 (published)\n .  16.0 x86_64 (published)\n .  16.1 aarch64 (published)\n .  16.1 x86_64 (published)\n .  SLE_15_SP5 x86_64 (published)\n .  SLE_15_SP6 x86_64 (published)\n .  SLE_15_SP7 x86_64 (published)\n .  openSUSE_Tumbleweed aarch64 (published)\n .  openSUSE_Tumbleweed i586 (published)\n .  openSUSE_Tumbleweed x86_64 (published)\n .  pure_factory x86_64 (unpublished)\n .  pure_factory_i586 i586 (unpublished)\n\n Legend:\n  . succeeded           \n    disabled            \n  U unresolvable        \n  F failed              \n  B broken              \n  b blocked             \n  % building            \n  f finished            \n  s scheduled           \n  L locked              \n  x excluded            \n  d dispatching         \n  S signing             \n  ? buildstatus not available (only new packages)\n"
+  },
   "comments": [
     {
       "author": "autogits_obs_staging_bot",

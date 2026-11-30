@@ -20,6 +20,19 @@ NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 SETTLED = datetime(2026, 11, 26, 18, 36, 7, tzinfo=UTC)
 SEPARATOR = "+" + "-" * 67
 SOURCE0 = "+Source0:        https://cpan.metacpan.org/authors/id/G/GA/GARU/%{cpan_name}-%{cpan_version}.tar.gz"
+OBS_PROJECT = "home:autogits_obs_staging_bot:perl:PR:1269"
+OBS_RESULTS = """ perl-Data-Dump
+ .  15.6 x86_64 (published)
+ .  openSUSE_Tumbleweed x86_64 (published)
+    SLE_15_SP7 x86_64 (scheduled)
+
+ Legend:
+  . succeeded
+"""
+OBS_RESULTS_BLOCKED = """ perl-Data-Dump
+ .  15.6 x86_64 (published)
+ b  openSUSE_Tumbleweed x86_64 (blocked)
+"""
 
 
 @pytest.fixture
@@ -35,6 +48,24 @@ def good(sut) -> dict:
 
 def decide(sut, pull, *, ctx: dict | None = None, **policy: Any) -> Any:
     return sut.decide(pull, sut.Policy(**policy), sut.Context(**({"now": NOW} | (ctx or {}))))
+
+
+def stale_comments(pull: dict) -> dict:
+    """Return the pull's comments with the build comment aged past the head commit."""
+    return {
+        "comments": [
+            {**comment, "created_at": "2026-11-20T00:00:00Z"}
+            for comment in pull["comments"]
+            if "successful" in comment["body"]
+        ]
+    }
+
+
+def obs_build(pull: dict, *, results: str = OBS_RESULTS, sha: str = "") -> dict:
+    """Return the OBS evidence a snapshot records for the pull's build project."""
+    head = sha or pull["meta"]["head_sha"]
+    meta = f'<package name="x"><scmsync>https://src.opensuse.org/x#{head}</scmsync></package>'
+    return {"project": OBS_PROJECT, "meta": meta, "results": results}
 
 
 def gitea_pull(**overrides: Any) -> dict:
@@ -206,6 +237,82 @@ def test_snapshot_pull_reads_every_endpoint(sut, fake_httpx):
     assert pull["diff"] == "diff --git a/x b/x\n"
 
 
+def test_snapshot_pull_reads_the_obs_project_when_the_comment_is_stale(sut, fake_httpx, fake_subprocess):
+    fake_subprocess.on(["osc", "meta", "pkg"], stdout=f"<scmsync>https://src.opensuse.org/x#{HEAD}</scmsync>")
+    fake_subprocess.on(["osc", "results"], stdout=OBS_RESULTS)
+    register_pull(fake_httpx)
+    fake_httpx.on(
+        f"/api/v1/repos/{REPO}/issues/1/comments",
+        json_body=[
+            {
+                "user": {"login": "autogits_obs_staging_bot"},
+                "body": f"Build successful, for more information go in {BUILD_URL}.",
+                "created_at": "2026-11-20T10:00:00Z",
+            }
+        ],
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        pull = sut.snapshot_pull(client, sut.PullRef(repo=REPO, number=1))
+
+    assert pull["build"] == {
+        "project": OBS_PROJECT,
+        "meta": f"<scmsync>https://src.opensuse.org/x#{HEAD}</scmsync>",
+        "results": OBS_RESULTS,
+    }
+    assert fake_subprocess.commands(["osc"]) == [
+        ["osc", "meta", "pkg", OBS_PROJECT, "perl-Data-Dump"],
+        ["osc", "results", OBS_PROJECT],
+    ]
+
+
+def test_snapshot_pull_skips_obs_when_the_comment_is_newer_than_the_head(sut, fake_httpx, fake_subprocess):
+    register_pull(fake_httpx)
+    fake_httpx.on(
+        f"/api/v1/repos/{REPO}/issues/1/comments",
+        json_body=[
+            {
+                "user": {"login": "autogits_obs_staging_bot"},
+                "body": f"Build successful, for more information go in {BUILD_URL}.",
+                "created_at": "2026-11-24T15:54:00Z",
+            }
+        ],
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        pull = sut.snapshot_pull(client, sut.PullRef(repo=REPO, number=1))
+
+    assert "build" not in pull
+    assert fake_subprocess.commands(["osc"]) == []
+
+
+def test_snapshot_pull_skips_obs_when_the_head_commit_is_missing(sut, fake_httpx, fake_subprocess):
+    register_pull(fake_httpx)
+    fake_httpx.on(f"/api/v1/repos/{REPO}/pulls/1/commits", json_body=[])
+    fake_httpx.on(
+        f"/api/v1/repos/{REPO}/issues/1/comments",
+        json_body=[
+            {
+                "user": {"login": "autogits_obs_staging_bot"},
+                "body": f"Build successful, for more information go in {BUILD_URL}.",
+                "created_at": "2026-11-20T10:00:00Z",
+            }
+        ],
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        pull = sut.snapshot_pull(client, sut.PullRef(repo=REPO, number=1))
+
+    assert "build" not in pull
+    assert fake_subprocess.commands(["osc"]) == []
+
+
+def test_obs_build_evidence_without_a_project_link_is_empty(sut):
+    pull = {"meta": {"repo_name": "perl-Data-Dump"}, "comments": []}
+
+    assert sut.obs_build_evidence(pull) == {}
+
+
 def test_record_pull_writes_the_snapshot_and_its_raw_diff(sut, good, tmp_path):
     sut.record_pull(tmp_path, good)
 
@@ -354,15 +461,28 @@ RULE_CASES: list[dict[str, Any]] = [
         "expected": "G3 build: the newest build comment reports a failure",
     },
     {
-        "id": "G3 refuses a build comment older than the head",
-        "mutate": lambda pull: pull.update(
-            comments=[
-                {**comment, "created_at": "2026-11-20T00:00:00Z"}
-                for comment in pull["comments"]
-                if "successful" in comment["body"]
-            ]
-        ),
-        "expected": "G3 build: the newest build comment predates the head",
+        "id": "G3 refuses an old comment without OBS evidence",
+        "mutate": lambda pull: pull.update(**stale_comments(pull)),
+        "expected": "G3 build: no OBS build evidence recorded",
+    },
+    {
+        "id": "G3 accepts an old comment when OBS builds this head everywhere",
+        "mutate": lambda pull: pull.update(**stale_comments(pull), build=obs_build(pull)),
+    },
+    {
+        "id": "G3 refuses a project whose build is still blocked",
+        "mutate": lambda pull: pull.update(**stale_comments(pull), build=obs_build(pull, results=OBS_RESULTS_BLOCKED)),
+        "expected": f"G3 build: {OBS_PROJECT} is blocked for openSUSE_Tumbleweed x86_64",
+    },
+    {
+        "id": "G3 refuses a project that builds another head",
+        "mutate": lambda pull: pull.update(**stale_comments(pull), build=obs_build(pull, sha="deadbeef")),
+        "expected": f"G3 build: {OBS_PROJECT} does not build the head",
+    },
+    {
+        "id": "G3 refuses a project without a build result",
+        "mutate": lambda pull: pull.update(**stale_comments(pull), build=obs_build(pull, results="")),
+        "expected": f"G3 build: {OBS_PROJECT} reports no build result",
     },
     {
         "id": "G3 escalates a snapshot without the head commit",
@@ -681,13 +801,13 @@ def test_cli_replays_the_committed_corpus(sut):
 
     assert result.exit_code == 0
     assert result.output.splitlines() == [
-        "escalate perl/perl-Business-ISBN-Data!36: G3 build: the newest build comment predates the head",
+        "merge perl/perl-Business-ISBN-Data!36",
         "merge perl/perl-Data-Dump!1",
         "merge perl/perl-Event!1",
         "skip perl/perl-File-Path!1: skipped: WIP",
-        "escalate perl/perl-JSON-Schema-Tiny!3: G6 spec delta: unexpected spec key BuildRequires",
+        "escalate perl/perl-JSON-Schema-Tiny!3: G3 build: home:autogits_obs_staging_bot:perl:PR:1288 is blocked for 15.6 x86_64",
         "merge perl/perl-MIME-tools!4",
-        "escalate perl/perl-Sereal-Decoder!8: G3 build: the newest build comment predates the head",
+        "merge perl/perl-Sereal-Decoder!8",
         "skip perl/perl-Sereal-Encoder!7: skipped: WIP",
         "merge perl/perl-Statistics-CaseResampling!3",
     ]

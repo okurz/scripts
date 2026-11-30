@@ -77,7 +77,12 @@ CHANGES_HEADER = re.compile(r"^\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} UTC \d{4} 
 UNCHECKED_HINT = re.compile(r"^\s*[-*]\s*\[ \]\s*(?P<hint>CHECK:[^\r\n]*)", re.MULTILINE)
 BUILD_COMMENT = re.compile(r"^Build (?P<result>successful|failed)\b")
 BUILD_PROJECT = re.compile(r"https://build\.opensuse\.org/project/show/[\w:.@+-]+")
+BUILD_KEY = "build"
 SCMSYNC = re.compile(r"<scmsync>[^<]*</scmsync>")
+OBS_RESULT_ROW = re.compile(r"^ (?P<state>\S?) +(?P<repo>\S+) +(?P<arch>\S+) +\((?P<note>[^)]*)\)$")
+OBS_SUCCEEDED = "."
+OBS_STATES = {"b": "blocked", "F": "failed", "U": "unresolvable", "s": "disabled", "d": "disabled"}
+STALE_COMMENT = "the newest build comment predates the head"
 
 
 class UnparsableError(Exception):
@@ -352,16 +357,87 @@ def build_results(pull: dict[str, Any]) -> list[tuple[datetime, str, str]]:
     return [result for result in parsed if result is not None]
 
 
+def newest_build(pull: dict[str, Any]) -> tuple[datetime, str, str] | None:
+    """Return the timestamp, result and body of the newest build comment, if there is one."""
+    results = build_results(pull)
+    return max(results) if results else None
+
+
+def build_project(pull: dict[str, Any]) -> str:
+    """Return the OBS project name the newest build comment links to, or an empty string."""
+    newest = newest_build(pull)
+    found = BUILD_PROJECT.search(newest[2]) if newest else None
+    return found[0].rsplit("/", 1)[-1].rstrip(".") if found else ""
+
+
 def build_url(pull: dict[str, Any]) -> str:
     """Return the OBS project URL of the newest build comment, or an empty string without a success."""
-    results = build_results(pull)
-    if not results:
+    newest = newest_build(pull)
+    if newest is None or newest[1] != "successful":
         return ""
-    _created, result, body = max(results)
-    if result != "successful":
-        return ""
-    found = BUILD_PROJECT.search(body)
+    found = BUILD_PROJECT.search(newest[2])
     return found[0].rstrip(".") if found else ""
+
+
+def obs_read(*args: str) -> str:
+    """Return the stdout of one read-only osc call, or an empty string when osc fails."""
+    completed = subprocess.run(["osc", *args], capture_output=True, text=True, check=False)
+    return completed.stdout if completed.returncode == 0 else ""
+
+
+def obs_build_evidence(pull: dict[str, Any]) -> dict[str, str]:
+    """Read the OBS project behind the build comment, so a rebuild after a push stays visible."""
+    project = build_project(pull)
+    if not project:
+        return {}
+    return {
+        "project": project,
+        "meta": obs_read("meta", "pkg", project, pull["meta"]["repo_name"]),
+        "results": obs_read("results", project),
+    }
+
+
+def obs_rows(results: str) -> list[tuple[str, str, str]]:
+    """Return the state, repository and architecture of every enabled build-result row."""
+    rows = []
+    for line in results.splitlines():
+        row = OBS_RESULT_ROW.match(line)
+        if row is None or not row["state"].strip() or row["note"] == "disabled":
+            continue
+        rows.append((row["state"], row["repo"], row["arch"]))
+    return rows
+
+
+def obs_build_problem(pull: dict[str, Any]) -> str | None:
+    """G3 second half: the OBS project must build this very head in every enabled repository."""
+    build = pull.get(BUILD_KEY) or {}
+    project = build.get("project")
+    if not project:
+        return "no OBS build evidence recorded"
+    scmsync = SCMSYNC.search(build.get("meta") or "")
+    head = pull["meta"]["head_sha"]
+    if scmsync is None or not scmsync[0].endswith(f"#{head}</scmsync>"):
+        return f"{project} does not build the head"
+    rows = obs_rows(build.get("results") or "")
+    if not rows:
+        return f"{project} reports no build result"
+    for state, repo, arch in rows:
+        if state != OBS_SUCCEEDED:
+            return f"{project} is {OBS_STATES.get(state, state)} for {repo} {arch}"
+    return None
+
+
+def comment_build_problem(pull: dict[str, Any]) -> str | None:
+    """G3 first half: only a success comment that is newer than the head counts by itself."""
+    newest = newest_build(pull)
+    if newest is None:
+        return "no build comment"
+    created, result, _body = newest
+    if result != "successful":
+        return "the newest build comment reports a failure"
+    if created <= moment(head_commit(pull)["created"]):
+        return STALE_COMMENT
+    return None
 
 
 def normalize_cpan_version(cpan_version: str) -> str:
@@ -401,16 +477,9 @@ def check_files(case: Case) -> str | None:
 
 
 def check_build(case: Case) -> str | None:
-    """G3: the newest build comment must report a success on the current head."""
-    results = build_results(case.pull)
-    if not results:
-        return "no build comment"
-    created, result, _body = max(results)
-    if result != "successful":
-        return "the newest build comment reports a failure"
-    if created <= moment(head_commit(case.pull)["created"]):
-        return "the newest build comment predates the head"
-    return None
+    """G3: a green build of the current head, from the newest comment or from the OBS project."""
+    problem = comment_build_problem(case.pull)
+    return obs_build_problem(case.pull) if problem == STALE_COMMENT else problem
 
 
 def check_state(case: Case) -> str | None:
@@ -813,12 +882,7 @@ class Run:
 
 def witness_verdict(package: str, sha: str) -> str:
     """Return whether OBS picked the merge up, from one read-only metadata read."""
-    completed = subprocess.run(
-        ["osc", "meta", "pkg", OBS_PROJECT, package], capture_output=True, text=True, check=False
-    )
-    if completed.returncode:
-        return UNVERIFIED
-    scmsync = SCMSYNC.search(completed.stdout)
+    scmsync = SCMSYNC.search(obs_read("meta", "pkg", OBS_PROJECT, package))
     return PICKED_UP if scmsync and sha in scmsync[0] else UNVERIFIED
 
 
@@ -973,7 +1037,7 @@ def snapshot_pull(client: httpx.Client, ref: PullRef) -> dict[str, Any]:
     _, comments = request(client, "GET", f"/api/v1/repos/{ref.repo}/issues/{ref.number}/comments")
     _, reviews = request(client, "GET", f"{path}/reviews")
     _, files = request(client, "GET", f"{path}/files")
-    return {
+    snapshot = {
         "repo": ref.repo,
         "number": ref.number,
         "meta": reduce_meta(meta),
@@ -983,6 +1047,12 @@ def snapshot_pull(client: httpx.Client, ref: PullRef) -> dict[str, Any]:
         "files": [reduce_file(changed) for changed in files],
         DIFF_KEY: request_text(client, "GET", f"{path}.diff"),
     }
+    try:
+        stale = comment_build_problem(snapshot) == STALE_COMMENT
+    except UnparsableError:
+        stale = False
+    evidence = obs_build_evidence(snapshot) if stale else {}
+    return {**snapshot, BUILD_KEY: evidence} if evidence else snapshot
 
 
 def record_pull(corpus: Path, pull: dict[str, Any]) -> None:

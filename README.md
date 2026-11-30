@@ -109,10 +109,12 @@ obs-pr-repair --rebuild --pr 7968
 
 Approves and merges the trivial bot package updates on [src.opensuse.org](https://src.opensuse.org)
 without a human read: a pull request merges only when the G1-G11 policy holds (update-bot author,
-exactly spec/changes/tarballs, a successful build comment newer than the head, a version equal to
+exactly spec/changes/tarballs, a green build of the current head, a version equal to
 the normalized `cpan_version`, a spec delta inside the mechanical cpanspec vocabulary, one added
 changes entry, no unchecked `CHECK:` hint, diff and merge caps, 15 idle minutes, no `--never`
-package). Anything else escalates with the first failing rule in the digest.
+package). Anything else escalates with the first failing rule in the digest. The build gate reads a
+success comment newer than the head; when the bot never re-commented after a push, it asks OBS
+instead: the PR project's `<scmsync>` must name the head and every repository must have succeeded.
 
 ```bash
 # What would be approved and merged, as one JSON document

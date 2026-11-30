@@ -1,4 +1,9 @@
 {
+  "build": {
+    "meta": "<package name=\"perl-Business-ISBN-Data\" project=\"home:autogits_obs_staging_bot:perl:PR:1275\">\n  <scmsync>https://src.opensuse.org/perl/perl-Business-ISBN-Data?trackingbranch=main#8f1d3c4e2d8238d3dd98f0649c02c46989260d1147bfeb74221b7a70fb3914ca</scmsync>\n  <url>https://src.opensuse.org/perl/_ObsPrj.git</url>\n</package>\n",
+    "project": "home:autogits_obs_staging_bot:perl:PR:1275",
+    "results": " perl-Business-ISBN-Data\n .  15.6 x86_64 (published)\n .  16.0 aarch64 (published)\n .  16.0 x86_64 (published)\n .  16.1 aarch64 (published)\n .  16.1 x86_64 (published)\n .  SLE_15_SP5 x86_64 (published)\n .  SLE_15_SP6 x86_64 (published)\n .  SLE_15_SP7 x86_64 (published)\n .  openSUSE_Tumbleweed aarch64 (published)\n .  openSUSE_Tumbleweed i586 (published)\n .  openSUSE_Tumbleweed x86_64 (published)\n .  pure_factory x86_64 (unpublished)\n .  pure_factory_i586 i586 (unpublished)\n\n Legend:\n  . succeeded           \n    disabled            \n  U unresolvable        \n  F failed              \n  B broken              \n  b blocked             \n  % building            \n  f finished            \n  s scheduled           \n  L locked              \n  x excluded            \n  d dispatching         \n  S signing             \n  ? buildstatus not available (only new packages)\n"
+  },
   "comments": [
     {
       "author": "autogits_obs_staging_bot",
