@@ -1165,6 +1165,19 @@ def workspace_state(checkout: Path) -> set[str]:
     return dirty | trees_left
 
 
+def workspace_changed(before: set[str], after: set[str], worktree: Path) -> list[str]:
+    """Return what the session added, ignoring a worktree another batch registered.
+
+    Two batches share `~/local/os-autoinst` checkouts, so a concurrent cycle's worktree shows up as a
+    new entry between the two snapshots and fails the PR; that path is not the session's, and in the
+    guarded runner the session cannot register one at all because bwrap binds the git directory
+    read-only and gives the session only its own worktree's admin directory.
+    """
+    own = f"worktree {worktree}"
+    foreign = {entry for entry in after - before if entry.startswith("worktree ") and entry != own}
+    return sorted(after - before - foreign)
+
+
 def run_review(
     cand: Candidate,
     checkout: Path,
@@ -1219,7 +1232,7 @@ def run_review(
             )
     finally:
         remove_worktree(checkout, worktree)
-    changed = sorted(workspace_state(checkout) - before)
+    changed = workspace_changed(before, workspace_state(checkout), worktree)
     reason = f"workspace changed: {', '.join(changed)}" if changed else ""
     if timed_out:
         with log.open("a", encoding="utf-8") as handle:

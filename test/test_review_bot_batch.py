@@ -876,6 +876,23 @@ def test_run_review_fails_on_a_path_the_session_left_behind(sut, tmp_path, mocke
     assert outcome.reason == "workspace changed: dirty planted.py"
 
 
+def test_run_review_ignores_a_worktree_a_concurrent_batch_registered(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut, set(), {"worktree /tmp/os-autoinst-openQA-8182"})
+    fake_session(mocker, sut)
+    outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
+    assert outcome.ok is True
+    assert not outcome.reason
+
+
+def test_workspace_changed_ignores_a_foreign_worktree(sut):
+    before = {"dirty src/a.c"}
+    after = {"dirty src/a.c", "dirty planted.py", "worktree /tmp/a", "worktree /tmp/os-autoinst-openQA-1"}
+    assert sut.workspace_changed(before, after, Path("/tmp/os-autoinst-openQA-1")) == [
+        "dirty planted.py",
+        "worktree /tmp/os-autoinst-openQA-1",
+    ]
+
+
 def test_run_review_fails_on_a_worktree_the_session_left_behind(sut, tmp_path, mocker):
     patch_checkout(mocker, sut, set(), {"worktree /tmp/os-autoinst-openQA-1"})
     popen = fake_session(mocker, sut)
