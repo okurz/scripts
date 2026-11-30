@@ -105,6 +105,37 @@ obs-pr-repair --repair-branch --pr 7968
 obs-pr-repair --rebuild --pr 7968
 ```
 
+### src-review
+
+Approves and merges the trivial bot package updates on [src.opensuse.org](https://src.opensuse.org)
+without a human read: a pull request merges only when the G1-G11 policy holds (update-bot author,
+exactly spec/changes/tarballs, a successful build comment newer than the head, a version equal to
+the normalized `cpan_version`, a spec delta inside the mechanical cpanspec vocabulary, one added
+changes entry, no unchecked `CHECK:` hint, diff and merge caps, 15 idle minutes, no `--never`
+package). Anything else escalates with the first failing rule in the digest.
+
+```bash
+# What would be approved and merged, as one JSON document
+src-review --orgs perl --dry-run --json
+
+# Approve only, then merge in a later run; each head is recorded in the ledger
+src-review --approve --digest
+src-review --merge --limit 3 --digest
+
+# Replay the committed corpus of the last closed perl pull requests, no network
+src-review --dry-run --input test/fixtures/src-review-closed
+
+# Check the token before a merge run
+src-review --check-token
+```
+
+The approval body starts with `Automated trivial-update approval by src-review`, so an automated
+approval is distinguishable from a judgement call. State lives in `~/.cache/src-review/`:
+`decisions.jsonl` is an append-only ledger keyed by repo, pull request and head sha, `digest.md`
+collects the runs. Only the approval and the merge are ever written — no comment, label, title
+edit or branch deletion — and a merged package is checked once, 30 minutes later, with a read-only
+`osc meta pkg devel:languages:perl`.
+
 ## Development and testing
 
 Python dependencies and virtual environments are managed using [uv](https://github.com/astral-sh/uv).

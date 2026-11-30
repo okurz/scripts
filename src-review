@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Decide, and later apply, trivial package-update pull requests on src.opensuse.org.
+"""Decide, approve and merge the trivial package-update pull requests on src.opensuse.org.
 
-The tool works in stages that each read the previous one's recorded output: read the review queue,
-record one snapshot per pull request, then run the G1-G11 policy over it. `--input` replays a
-committed corpus, so a rule change shows up as a test diff instead of as a live experiment.
+Stages: read the review queue, record one snapshot per pull request, run the G1-G11 policy over it,
+then approve and merge what passes. `--dry-run` reports without writing anything, `--input` replays
+a committed corpus offline (judging a merged pull request as if it were still open), `--approve`
+stops after the approval, and `--digest` appends the run to the digest that names every escalation.
 """
 
 from __future__ import annotations
