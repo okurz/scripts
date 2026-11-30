@@ -169,6 +169,15 @@ max-complexity = 9
     "PLR0917",
 ]
 "osc-sync-deps" = ["B008"]
+"src-review" = [
+    "B008",
+    "FBT001",
+    "FBT002",
+    "FBT003",
+    "PLR0913",  # accepted: the typer options are the CLI contract, splitting them is churn
+    "PLR0917",
+    "S105",     # S105: token file path, not a secret
+]
 "osc-sync-leap" = ["B008", "T201", "FBT001", "FBT002", "FBT003"]
 "osc-get-pr-status" = ["FBT001", "FBT003"]
 "bluelinktoken.py" = ["T201", "S105"]  # S105: OAuth client credentials published by the car makers

@@ -1,0 +1,114 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1285/perl-File-Path)\n",
+      "created_at": "2026-11-27T16:09:51+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1285.\n",
+      "created_at": "2026-11-27T17:14:23+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "created": "2026-11-27T15:08:19Z",
+      "message": "Automatic update to File-Path-2.19.tar.gz\n",
+      "sha": "142d8517bbb76a0222a4cd60e2ef129c5eb1ec02ac0f4f38edd1fc6430637c94"
+    }
+  ],
+  "files": [
+    {
+      "additions": 9,
+      "deletions": 0,
+      "filename": "perl-File-Path.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 9,
+      "deletions": 14,
+      "filename": "perl-File-Path.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "File-Path-2.18.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "File-Path-2.19.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 21,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-27T16:08:43+01:00",
+    "default_branch": "main",
+    "deletions": 17,
+    "draft": true,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-File-Path",
+    "head_sha": "142d8517bbb76a0222a4cd60e2ef129c5eb1ec02ac0f4f38edd1fc6430637c94",
+    "mergeable": false,
+    "merged": false,
+    "merged_at": null,
+    "repo_name": "perl-File-Path",
+    "state": "open",
+    "title": "WIP: Automatic update to File-Path-2.19.tar.gz",
+    "updated_at": "2026-11-27T17:14:23+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-File-Path",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:13+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:09:14+01:00"
+    }
+  ]
+}

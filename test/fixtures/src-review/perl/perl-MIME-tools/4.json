@@ -1,0 +1,126 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1278/perl-MIME-tools)\n",
+      "created_at": "2026-11-23T17:12:39+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1278.\n",
+      "created_at": "2026-11-23T20:29:07+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "created": "2026-11-23T16:03:47Z",
+      "message": "Automatic update to MIME-tools-5.523.tar.gz\n",
+      "sha": "b05a0d79c92c2b2826ab60f60de7c5aef7f06889ed64254cab1abca4a10c7997"
+    }
+  ],
+  "files": [
+    {
+      "additions": 14,
+      "deletions": 0,
+      "filename": "perl-MIME-tools.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-MIME-tools.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "MIME-tools-5.522.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "MIME-tools-5.523.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 20,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Possibly security relevant changes\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-23T17:04:02+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-MIME-tools",
+    "head_sha": "b05a0d79c92c2b2826ab60f60de7c5aef7f06889ed64254cab1abca4a10c7997",
+    "mergeable": true,
+    "merged": false,
+    "merged_at": null,
+    "repo_name": "perl-MIME-tools",
+    "state": "open",
+    "title": "Automatic update to MIME-tools-5.523.tar.gz",
+    "updated_at": "2026-11-29T14:38:40+01:00"
+  },
+  "number": 4,
+  "repo": "perl/perl-MIME-tools",
+  "reviews": [
+    {
+      "author": "anicka",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:31+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:31+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:31+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    },
+    {
+      "author": "pgajdos",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-23T17:04:32+01:00"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+diff --git a/perl-Business-ISBN-Data.changes b/perl-Business-ISBN-Data.changes
+index 7bc3562..a8ccb6f 100644
+--- a/perl-Business-ISBN-Data.changes
++++ b/perl-Business-ISBN-Data.changes
+@@ -1,3 +1,18 @@
++-------------------------------------------------------------------
++Sun Nov 29 14:16:22 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 20261128.1.0 (20261128.001)
++   see /usr/share/doc/packages/perl-Business-ISBN-Data/Changes
++
++  20261128.001 2026-11-28T20:19:00Z
++  	* data update for 2026-11-28
++
++  20261126.001 2026-11-26T17:48:45Z
++  	* data update for 2026-11-26
++
++  20261120.001 2026-11-23T15:31:18Z
++  	* data update for 2026-11-23
++
+ -------------------------------------------------------------------
+ Fri Nov 13 13:08:38 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Business-ISBN-Data.spec b/perl-Business-ISBN-Data.spec
+index 4f98317..351ce91 100644
+--- a/perl-Business-ISBN-Data.spec
++++ b/perl-Business-ISBN-Data.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Business-ISBN-Data
+ Name:           perl-Business-ISBN-Data
+-Version:        20261112.1.0
++Version:        20261128.1.0
+ Release:        0
+-# 20261112.001 -> normalize -> 20261112.1.0
+-%define cpan_version 20261112.001
++# 20261128.001 -> normalize -> 20261128.1.0
++%define cpan_version 20261128.001
+ License:        Artistic-2.0
+ Summary:        Data pack for Business::ISBN
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/Business-ISBN-Data-20261112.001.tar.gz b/Business-ISBN-Data-20261112.001.tar.gz
+deleted file mode 100644
+index 0f984a7..0000000
+--- a/Business-ISBN-Data-20261112.001.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:c00efef9d18e36e9c4fae64b2f6e8f6bb169e657da4e31f1ab89555945477072
+-size 39760
+diff --git a/Business-ISBN-Data-20261128.001.tar.gz b/Business-ISBN-Data-20261128.001.tar.gz
+new file mode 100644
+index 0000000..5a33368
+--- /dev/null
++++ b/Business-ISBN-Data-20261128.001.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:ab22df2fd21220bd8c819f305683bc21203fffae77443e2530a11be514f93646
++size 39775

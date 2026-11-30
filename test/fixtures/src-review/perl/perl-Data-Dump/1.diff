@@ -1,0 +1,99 @@
+diff --git a/perl-Data-Dump.changes b/perl-Data-Dump.changes
+index 2152c98..56b75af 100644
+--- a/perl-Data-Dump.changes
++++ b/perl-Data-Dump.changes
+@@ -1,3 +1,24 @@
++-------------------------------------------------------------------
++Tue Nov 24 15:53:50 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 1.280.0 (1.28)
++   see /usr/share/doc/packages/perl-Data-Dump/Changes
++
++  2026-11-23  Breno G. de Oliveira <garu@cpan.org>
++     Release 1.28
++     Fix regex tests in older perls.
++  2026-11-23  Breno G. de Oliveira <garu@cpan.org>
++     Release 1.27
++     Skip some regexp tests in older perls.
++  2026-11-20  Breno G. de Oliveira <garu@cpan.org>
++     Release 1.26
++     Quote sigils in regexp so eval'ing the dump doesn't interpolate (CVE-2026-133443).
++     Recognize modern regexp modifiers.
++     Fix test in cygwin (failure reported by PJACKLAM)
++     Add parens to keys %! call to avoid warning on perl 5.8 (HAARG)
++     Dump core booleans with !!1 and !!0 notation (LEONERD)
++     Don't use vars, use our (HAARG)
++
+ -------------------------------------------------------------------
+ Tue Jun 29 09:24:23 UTC 2021 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Data-Dump.spec b/perl-Data-Dump.spec
+index 2899686..5fc58f8 100644
+--- a/perl-Data-Dump.spec
++++ b/perl-Data-Dump.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Data-Dump
+ #
+-# Copyright (c) 2021 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,17 +18,26 @@
+ 
+ %define cpan_name Data-Dump
+ Name:           perl-Data-Dump
+-Version:        1.25
++Version:        1.280.0
+ Release:        0
+-Summary:        Pretty printing of data structures
++# 1.28 -> normalize -> 1.280.0
++%define cpan_version 1.28
+ License:        Artistic-1.0 OR GPL-1.0-or-later
++Summary:        Pretty printing of data structures
+ URL:            https://metacpan.org/release/%{cpan_name}
+-Source0:        https://cpan.metacpan.org/authors/id/G/GA/GARU/%{cpan_name}-%{version}.tar.gz
++Source0:        https://cpan.metacpan.org/authors/id/G/GA/GARU/%{cpan_name}-%{cpan_version}.tar.gz
+ Source1:        cpanspec.yml
+ Source100:      README.md
+ BuildArch:      noarch
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
++Provides:       perl(Data::Dump) = %{version}
++Provides:       perl(Data::Dump::FilterContext)
++Provides:       perl(Data::Dump::Filtered)
++Provides:       perl(Data::Dump::Trace) = 0.20.0
++Provides:       perl(Data::Dump::Trace::Call)
++Provides:       perl(Data::Dump::Trace::Wrapper)
++%undefine       __perllib_provides
+ %{perl_requires}
+ 
+ %description
+@@ -51,7 +60,7 @@ data that is more complex or there is a lot of it, line breaks are
+ automatically added to keep it easy to read.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Makefile.PL INSTALLDIRS=vendor
+diff --git a/Data-Dump-1.25.tar.gz b/Data-Dump-1.25.tar.gz
+deleted file mode 100644
+index 9511ca0..0000000
+--- a/Data-Dump-1.25.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:a4aa6e0ddbf39d5ad49bddfe0f89d9da864e3bc00f627125d1bc580472f53fbd
+-size 20912
+diff --git a/Data-Dump-1.28.tar.gz b/Data-Dump-1.28.tar.gz
+new file mode 100644
+index 0000000..56cba7f
+--- /dev/null
++++ b/Data-Dump-1.28.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:2ce73373892b9b70170678530dac192ec3dfe9148bb06fec7becba536fc040df
++size 22695

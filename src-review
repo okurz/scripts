@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Decide, and later apply, trivial package-update pull requests on src.opensuse.org.
+
+The tool works in stages that each read the previous one's recorded output: this task reads the
+review queue and records one snapshot per pull request, so the rule engine can be developed and
+replayed offline against a committed corpus (`--input`).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import typer
+
+from gitea_client import REQUEST_TIMEOUT_S, load_token, request, request_text, search_issues
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+DEFAULT_BASE_URL = "https://src.opensuse.org"
+DEFAULT_TOKEN_FILE = "~/.gitea_src_opensuse_org_token_public_rw"
+DEFAULT_ORGS = ("perl",)
+REVIEW_REQUESTED_QUERY = "review_requested=true&type=pulls&state=open"
+BOOKKEEPING_REPOS = frozenset({"_ObsPrj"})
+WIP_MARKER = "WIP"
+DIFF_KEY = "diff"
+BUNDLE_PULLS = "pulls"
+SKIP = "skip"
+CANDIDATE = "candidate"
+
+
+@dataclass(frozen=True)
+class PullRef:
+    """A pull request identified by repository and number."""
+
+    repo: str
+    number: int
+
+    @property
+    def label(self) -> str:
+        """The repo!number reference used in the CLI and in every report row."""
+        return f"{self.repo}!{self.number}"
+
+
+@dataclass(frozen=True)
+class Row:
+    """One reported pull request: what the stage concluded and why."""
+
+    pull: str
+    action: str
+    reasons: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the row as the JSON report form."""
+        return {"pull": self.pull, "action": self.action, "reasons": list(self.reasons)}
+
+
+def parse_label(label: str) -> PullRef:
+    """Parse a repo!number reference, failing on anything else."""
+    repo, separator, number = label.rpartition("!")
+    if not separator or "/" not in repo or not number.isdigit():
+        msg = f"--only expects owner/repo!number, got {label!r}"
+        raise typer.BadParameter(msg)
+    return PullRef(repo=repo, number=int(number))
+
+
+def pull_label(pull: dict[str, Any]) -> str:
+    """Return the repo!number reference of a snapshot."""
+    return f"{pull['repo']}!{pull['number']}"
+
+
+def refs_from_search(client: httpx.Client, orgs: Sequence[str]) -> list[PullRef]:
+    """Return the open review requests of orgs, minus the repos this tool never touches."""
+    return [
+        PullRef(repo=repo, number=item["number"])
+        for item in search_issues(client, REVIEW_REQUESTED_QUERY)
+        for repo in (item["repository"]["full_name"],)
+        if repo.split("/", 1)[0] in orgs and repo.rsplit("/", 1)[-1] not in BOOKKEEPING_REPOS
+    ]
+
+
+def skip_reasons(meta: dict[str, Any]) -> tuple[str, ...]:
+    """Return why a pull request leaves the queue before any build or content check."""
+    return ("skipped: WIP",) if WIP_MARKER in meta["title"].upper() else ()
+
+
+def rows_from_pulls(pulls: Iterable[dict[str, Any]]) -> list[Row]:
+    """Return one row per pull request: a recorded skip or an undecided candidate."""
+    rows = []
+    for pull in pulls:
+        reasons = skip_reasons(pull["meta"])
+        label = pull_label(pull)
+        if reasons:
+            rows.append(Row(pull=label, action=SKIP, reasons=reasons))
+        elif not pull["meta"]["draft"]:
+            rows.append(Row(pull=label, action=CANDIDATE))
+    return rows
+
+
+def reduce_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """Keep the pull-request facts a later decision and the ledger need."""
+    base, head = meta["base"], meta["head"]
+    return {
+        "title": meta["title"],
+        "body": meta.get("body") or "",
+        "author": meta["user"]["login"],
+        "state": meta["state"],
+        "draft": bool(meta.get("draft")),
+        "mergeable": bool(meta.get("mergeable")),
+        "merged": bool(meta.get("merged")),
+        "merged_at": meta.get("merged_at"),
+        "created_at": meta["created_at"],
+        "updated_at": meta["updated_at"],
+        "additions": meta.get("additions", 0),
+        "deletions": meta.get("deletions", 0),
+        "changed_files": meta.get("changed_files", 0),
+        "repo_name": base["repo"]["name"],
+        "default_branch": base["repo"]["default_branch"],
+        "base_ref": base["ref"],
+        "head_sha": head["sha"],
+        "head_ref": head["ref"],
+        "head_repo": (head.get("repo") or {}).get("full_name", ""),
+    }
+
+
+def reduce_commit(commit: dict[str, Any]) -> dict[str, Any]:
+    """Keep the commit facts that date a build comment against the head."""
+    return {"sha": commit["sha"], "created": commit["created"], "message": commit["commit"]["message"]}
+
+
+def reduce_comment(comment: dict[str, Any]) -> dict[str, Any]:
+    """Keep the comment facts the build gate reads."""
+    return {
+        "author": comment["user"]["login"],
+        "body": comment.get("body") or "",
+        "created_at": comment["created_at"],
+    }
+
+
+def reduce_review(review: dict[str, Any]) -> dict[str, Any]:
+    """Keep the review facts, including the head a review state belongs to."""
+    return {
+        "author": review["user"]["login"],
+        "state": review["state"],
+        "commit_id": review.get("commit_id") or "",
+        "submitted_at": review.get("submitted_at") or "",
+    }
+
+
+def reduce_file(changed: dict[str, Any]) -> dict[str, Any]:
+    """Keep the file facts the diff-shape rule reads."""
+    return {
+        "filename": changed["filename"],
+        "status": changed["status"],
+        "additions": changed.get("additions", 0),
+        "deletions": changed.get("deletions", 0),
+    }
+
+
+def snapshot_pull(client: httpx.Client, ref: PullRef) -> dict[str, Any]:
+    """Read everything a later decision needs about one pull request."""
+    pulls_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}"
+    _, meta = request(client, "GET", pulls_path)
+    _, commits = request(client, "GET", f"{pulls_path}/commits")
+    _, comments = request(client, "GET", f"/api/v1/repos/{ref.repo}/issues/{ref.number}/comments")
+    _, reviews = request(client, "GET", f"{pulls_path}/reviews")
+    _, files = request(client, "GET", f"{pulls_path}/files")
+    return {
+        "repo": ref.repo,
+        "number": ref.number,
+        "meta": reduce_meta(meta),
+        "commits": [reduce_commit(commit) for commit in commits],
+        "comments": [reduce_comment(comment) for comment in comments],
+        "reviews": [reduce_review(review) for review in reviews],
+        "files": [reduce_file(changed) for changed in files],
+        DIFF_KEY: request_text(client, "GET", f"{pulls_path}.diff"),
+    }
+
+
+def record_pull(corpus: Path, pull: dict[str, Any]) -> None:
+    """Write one snapshot and its raw diff under the corpus directory."""
+    meta_file = corpus / pull["repo"] / f"{pull['number']}.json"
+    meta_file.parent.mkdir(parents=True, exist_ok=True)
+    snapshot = {key: value for key, value in pull.items() if key != DIFF_KEY}
+    meta_file.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    meta_file.with_suffix(".diff").write_text(pull[DIFF_KEY], encoding="utf-8")
+
+
+def with_sibling_diff(pull: dict[str, Any], path: Path) -> dict[str, Any]:
+    """Attach the raw diff recorded next to a snapshot file."""
+    return {**pull, DIFF_KEY: path.with_suffix(".diff").read_text(encoding="utf-8")}
+
+
+def load_pulls(path: Path) -> list[dict[str, Any]]:
+    """Read a recorded snapshot file or every snapshot of a corpus directory."""
+    files = sorted(path.rglob("*.json")) if path.is_dir() else [path]
+    pulls: list[dict[str, Any]] = []
+    for file in files:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        pulls.extend(data[BUNDLE_PULLS] if BUNDLE_PULLS in data else [with_sibling_diff(data, file)])
+    return pulls
+
+
+def fetch_pulls(
+    base_url: str,
+    token_file: Path,
+    orgs: Sequence[str],
+    only: Sequence[str],
+    record_dir: Path | None,
+) -> list[dict[str, Any]]:
+    """Snapshot the review queue, or the named pull requests, and record them when asked."""
+    token = load_token(token_file.expanduser())
+    headers = {"Authorization": f"token {token}"}
+    with httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=REQUEST_TIMEOUT_S) as client:
+        refs = [parse_label(label) for label in only] or refs_from_search(client, orgs)
+        pulls = [snapshot_pull(client, ref) for ref in refs]
+    if record_dir is not None:
+        for pull in pulls:
+            record_pull(record_dir, pull)
+    return pulls
+
+
+def report(rows: Sequence[Row], orgs: Sequence[str], *, as_json: bool) -> None:
+    """Print the rows as text lines or as one JSON document."""
+    if as_json:
+        typer.echo(json.dumps({"orgs": list(orgs), "rows": [row.as_dict() for row in rows]}, indent=2))
+        return
+    for row in rows:
+        typer.echo(f"{row.action} {row.pull}" + (f": {', '.join(row.reasons)}" if row.reasons else ""))
+
+
+@app.command()
+def main(
+    base_url: str = typer.Option(DEFAULT_BASE_URL, "--base-url", help="Gitea instance base URL."),
+    token_file: Path = typer.Option(
+        Path(DEFAULT_TOKEN_FILE),
+        "--token-file",
+        help="File containing the API token.",
+    ),
+    orgs: list[str] = typer.Option([], "--orgs", help=f"Orgs to read (default: {', '.join(DEFAULT_ORGS)})."),
+    only: list[str] = typer.Option([], "--only", help="Only these owner/repo!number pull requests."),
+    input_path: Path | None = typer.Option(
+        None,
+        "--input",
+        help="Replay a recorded snapshot file or corpus directory instead of calling the API.",
+    ),
+    record_dir: Path | None = typer.Option(None, "--record", help="Write the fetched snapshots here."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report only, change nothing."),
+    as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
+) -> None:
+    """Report the trivial package-update pull requests this tool would approve and merge."""
+    if not dry_run:
+        typer.echo("error: --dry-run is the only implemented mode", err=True)
+        raise typer.Exit(code=2)
+    if input_path is not None and (orgs or only):
+        typer.echo("error: --input replays what was recorded; --orgs and --only filter the live queue", err=True)
+        raise typer.Exit(code=2)
+    orgs_used = orgs or list(DEFAULT_ORGS)
+    pulls = (
+        load_pulls(input_path)
+        if input_path is not None
+        else fetch_pulls(base_url, token_file, orgs_used, only, record_dir)
+    )
+    report(rows_from_pulls(pulls), orgs_used, as_json=as_json)
+
+
+if __name__ == "__main__":
+    sys.exit(app())

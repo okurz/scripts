@@ -1,0 +1,96 @@
+diff --git a/perl-Event.changes b/perl-Event.changes
+index 56bccbe..0b90b0b 100644
+--- a/perl-Event.changes
++++ b/perl-Event.changes
+@@ -1,3 +1,12 @@
++-------------------------------------------------------------------
++Thu Nov 26 15:16:32 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 1.290.0 (1.29)
++   see /usr/share/doc/packages/perl-Event/Changes
++
++  1.29 2026-11-25
++  - fix casting error on Win32 (#6) - thanks @twata1
++
+ -------------------------------------------------------------------
+ Fri Apr 30 03:07:09 UTC 2021 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Event.spec b/perl-Event.spec
+index eb3277c..425b6a3 100644
+--- a/perl-Event.spec
++++ b/perl-Event.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Event
+ #
+-# Copyright (c) 2021 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,17 +18,35 @@
+ 
+ %define cpan_name Event
+ Name:           perl-Event
+-Version:        1.28
++Version:        1.290.0
+ Release:        0
+-Summary:        Event loop processing
++# 1.29 -> normalize -> 1.290.0
++%define cpan_version 1.29
+ License:        Artistic-1.0 OR GPL-1.0-or-later
++Summary:        Event loop processing
+ URL:            https://metacpan.org/release/%{cpan_name}
+-Source0:        https://cpan.metacpan.org/authors/id/E/ET/ETJ/%{cpan_name}-%{version}.tar.gz
++Source0:        https://cpan.metacpan.org/authors/id/E/ET/ETJ/%{cpan_name}-%{cpan_version}.tar.gz
+ Source1:        perl-Event-rpmlintrc
+ Source2:        cpanspec.yml
+ Source100:      README.md
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
++Provides:       perl(Event) = %{version}
++Provides:       perl(Event::Event::Dataful)
++Provides:       perl(Event::Event::Io)
++Provides:       perl(Event::MakeMaker)
++Provides:       perl(Event::Watcher)
++Provides:       perl(Event::Watcher::Tied)
++Provides:       perl(Event::generic)
++Provides:       perl(Event::generic::Source)
++Provides:       perl(Event::group)
++Provides:       perl(Event::idle)
++Provides:       perl(Event::io)
++Provides:       perl(Event::signal)
++Provides:       perl(Event::timer)
++Provides:       perl(Event::type)
++Provides:       perl(Event::var)
++%undefine       __perllib_provides
+ %{perl_requires}
+ 
+ %description
+@@ -80,7 +98,7 @@ target events are generated on a schedule that depends on the operation of
+ the event loop.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Makefile.PL INSTALLDIRS=vendor OPTIMIZE="%{optflags}"
+diff --git a/Event-1.28.tar.gz b/Event-1.28.tar.gz
+deleted file mode 100644
+index d342368..0000000
+--- a/Event-1.28.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:0504242229a2bcef418eeb04e29044f5a1854fcd7fcdce1276068d3b21510cc4
+-size 256630
+diff --git a/Event-1.29.tar.gz b/Event-1.29.tar.gz
+new file mode 100644
+index 0000000..c7992d6
+--- /dev/null
++++ b/Event-1.29.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:e995440d9bbe0c251e71285bc5ca77e0137c3fc99fad320d35444e517f3f054a
++size 256686

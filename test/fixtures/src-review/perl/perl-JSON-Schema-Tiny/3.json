@@ -1,0 +1,114 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1288/perl-JSON-Schema-Tiny)\n",
+      "created_at": "2026-11-28T15:16:17+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1288.\n",
+      "created_at": "2026-11-28T15:23:28+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "created": "2026-11-28T14:14:08Z",
+      "message": "Automatic update to JSON-Schema-Tiny-0.035.tar.gz\n",
+      "sha": "ec255f6bde6858fb05f17e77aac5ee0716954acb1719da123cc4f352dbcf09dd"
+    }
+  ],
+  "files": [
+    {
+      "additions": 9,
+      "deletions": 0,
+      "filename": "perl-JSON-Schema-Tiny.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 5,
+      "filename": "perl-JSON-Schema-Tiny.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "JSON-Schema-Tiny-0.034.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "JSON-Schema-Tiny-0.035.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 15,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-28T15:14:26+01:00",
+    "default_branch": "main",
+    "deletions": 8,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-JSON-Schema-Tiny",
+    "head_sha": "ec255f6bde6858fb05f17e77aac5ee0716954acb1719da123cc4f352dbcf09dd",
+    "mergeable": true,
+    "merged": false,
+    "merged_at": null,
+    "repo_name": "perl-JSON-Schema-Tiny",
+    "state": "open",
+    "title": "Automatic update to JSON-Schema-Tiny-0.035.tar.gz",
+    "updated_at": "2026-11-29T14:00:31+01:00"
+  },
+  "number": 3,
+  "repo": "perl/perl-JSON-Schema-Tiny",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:55+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-28T15:14:56+01:00"
+    }
+  ]
+}
