@@ -90,15 +90,14 @@ def test_item_to_match_maps_the_search_item(sut):
     assert sut.is_forwarded(match) is True
 
 
-def test_search_review_requested_follows_pagination(sut, mocker):
-    full_page = [{"repository": {"full_name": "pool/pkg"}, "number": n, "title": "t"} for n in range(sut.PAGE_SIZE)]
-    tail_page = [{"repository": {"full_name": "pool/pkg"}, "number": 100, "title": "t"}]
-    mocker.patch.object(sut, "request", side_effect=[(200, full_page), (200, {"data": tail_page})])
+def test_search_review_requested_asks_for_my_open_pull_requests(sut, mocker):
+    item = {"repository": {"full_name": "pool/pkg"}, "number": 3, "title": "t"}
+    search = mocker.patch.object(sut, "search_issues", return_value=[item])
 
     matches = sut.search_review_requested(MagicMock())
 
-    assert len(matches) == sut.PAGE_SIZE + 1
-    assert matches[-1].number == 100
+    assert [match.label for match in matches] == ["pool/pkg!3"]
+    search.assert_called_once_with(mocker.ANY, "review_requested=true&type=pulls&state=open")
 
 
 def test_unassign_sleeps_between_requests(sut, mocker):

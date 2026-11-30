@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import typer
 
-from gitea_client import PAGE_SIZE, REQUEST_TIMEOUT_S, SKIPPABLE_STATUSES, APIError, load_token, request
+from gitea_client import REQUEST_TIMEOUT_S, SKIPPABLE_STATUSES, APIError, load_token, request, search_issues
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,6 +21,7 @@ app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 DEFAULT_BASE_URL = "https://src.opensuse.org"
 DEFAULT_TOKEN_FILE = "~/.gitea_src_opensuse_org_token_public_rw"
+REVIEW_REQUESTED_QUERY = "review_requested=true&type=pulls&state=open"
 
 
 @dataclass(frozen=True)
@@ -61,17 +62,8 @@ def item_to_match(item: dict[str, Any]) -> PullMatch:
 
 
 def search_review_requested(client: httpx.Client) -> list[PullMatch]:
-    """Collect every pull request that requested review, following pagination."""
-    matches: list[PullMatch] = []
-    page = 1
-    while True:
-        url = f"/api/v1/repos/issues/search?review_requested=true&type=pulls&state=open&limit={PAGE_SIZE}&page={page}"
-        _, payload = request(client, "GET", url)
-        items = payload if isinstance(payload, list) else payload.get("data", [])
-        matches.extend(item_to_match(item) for item in items)
-        if len(items) < PAGE_SIZE:
-            return matches
-        page += 1
+    """Collect every pull request that requested review."""
+    return [item_to_match(item) for item in search_issues(client, REVIEW_REQUESTED_QUERY)]
 
 
 def print_dry_run(capped: list[PullMatch]) -> None:
