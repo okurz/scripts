@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Decide, and later apply, trivial package-update pull requests on src.opensuse.org.
 
-The tool works in stages that each read the previous one's recorded output: this task reads the
-review queue and records one snapshot per pull request, so the rule engine can be developed and
-replayed offline against a committed corpus (`--input`).
+The tool works in stages that each read the previous one's recorded output: read the review queue,
+record one snapshot per pull request, then run the G1-G11 policy over it. `--input` replays a
+committed corpus, so a rule change shows up as a test diff instead of as a live experiment.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,13 +30,42 @@ app = typer.Typer(add_completion=False, no_args_is_help=True)
 DEFAULT_BASE_URL = "https://src.opensuse.org"
 DEFAULT_TOKEN_FILE = "~/.gitea_src_opensuse_org_token_public_rw"
 DEFAULT_ORGS = ("perl",)
+DEFAULT_ACTOR = "okurz"
 REVIEW_REQUESTED_QUERY = "review_requested=true&type=pulls&state=open"
 BOOKKEEPING_REPOS = frozenset({"_ObsPrj"})
 WIP_MARKER = "WIP"
 DIFF_KEY = "diff"
 BUNDLE_PULLS = "pulls"
+ADDED = "added"
+REMOVED = "removed"
+MERGE = "merge"
+ESCALATE = "escalate"
 SKIP = "skip"
-CANDIDATE = "candidate"
+
+FILE_HEADER = re.compile(r"^diff --git a/\S+ b/(?P<name>\S+)$")
+HUNK_HEADER = re.compile(r"^@@ -(?P<start>\d+)(?:,\d+)? \+\d+(?:,\d+)? @@")
+NORMALIZE_COMMENT = re.compile(r"^#\s+\S+\s+->\s+normalize\s+->\s+\S+$")
+COPYRIGHT_LINE = re.compile(r"^#\s*Copyright \(c\) \d{4} SUSE LLC( and contributors)?$")
+SPEC_KEY = re.compile(r"^(?P<key>[A-Za-z]\w*):\s*(?P<value>.*)$")
+SPEC_KINDS = {"Version": "version", "Source0": "source0", "Summary": "summary", "Provides": "provides"}
+CPAN_VERSION_MACRO = re.compile(r"^%define\s+cpan_version\s+(?P<version>\S+)$")
+AUTOSETUP_MACRO = re.compile(r"^%autosetup\b")
+UNDEFINE_MACRO = re.compile(r"^%undefine\s+__perllib_provides$")
+PAIRED_KINDS = ("version", "copyright", "source0", "summary")
+SINGLE_KINDS = ("cpan_version", "normalize", "autosetup")
+MOVED_ALLOWANCE = {
+    "summary": "Summary moved with different text",
+    "source0": "Source0 change is not the %{version} -> %{cpan_version} token flip",
+}
+CHANGES_SEPARATOR = "-" * 67
+CHANGES_HEADER = re.compile(r"^\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} UTC \d{4} - (?P<name>.+) <(?P<email>\S+@\S+)>$")
+UNCHECKED_HINT = re.compile(r"^\s*[-*]\s*\[ \]\s*(?P<hint>CHECK:[^\r\n]*)", re.MULTILINE)
+BUILD_COMMENT = re.compile(r"^Build (?P<result>successful|failed)\b")
+BUILD_PROJECT = re.compile(r"https://build\.opensuse\.org/project/show/[\w:.@+-]+")
+
+
+class UnparsableError(Exception):
+    """Raised when a snapshot cannot be read as the shape the policy expects."""
 
 
 @dataclass(frozen=True)
@@ -50,16 +82,77 @@ class PullRef:
 
 
 @dataclass(frozen=True)
+class Policy:
+    """Every threshold and allowlist the rule table reads."""
+
+    actor: str = DEFAULT_ACTOR
+    orgs: tuple[str, ...] = DEFAULT_ORGS
+    merge_orgs: frozenset[str] = frozenset(DEFAULT_ORGS)
+    update_bots: frozenset[str] = frozenset({"cpanmirror", "autogits-devel"})
+    never: frozenset[str] = frozenset()
+    max_diff_lines: int = 2000
+    max_merges: int = 10
+    max_merges_per_day: int = 3
+    settle_minutes: int = 15
+
+
+@dataclass(frozen=True)
+class Context:
+    """What a decision needs beyond the snapshot: the clock and the merge budgets."""
+
+    now: datetime
+    merges_today: int = 0
+    merges_this_run: int = 0
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The verdict for one pull request, with the reasons and the facts to record."""
+
+    action: str
+    reasons: tuple[str, ...]
+    facts: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Case:
+    """One pull request under the rule table."""
+
+    pull: dict[str, Any]
+    policy: Policy
+    context: Context
+
+
+@dataclass(frozen=True)
 class Row:
     """One reported pull request: what the stage concluded and why."""
 
     pull: str
     action: str
     reasons: tuple[str, ...] = ()
+    facts: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the row as the JSON report form."""
-        return {"pull": self.pull, "action": self.action, "reasons": list(self.reasons)}
+        return {"pull": self.pull, "action": self.action, "reasons": list(self.reasons), "facts": self.facts}
+
+
+@dataclass(frozen=True)
+class FileDiff:
+    """The changed lines and hunk starts of one file in a unified diff."""
+
+    name: str
+    changes: tuple[tuple[str, str], ...]
+    hunk_starts: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class SpecChange:
+    """One changed .spec line, classified by the allowance it falls under."""
+
+    sign: str
+    kind: str
+    value: str
 
 
 def parse_label(label: str) -> PullRef:
@@ -74,6 +167,11 @@ def parse_label(label: str) -> PullRef:
 def pull_label(pull: dict[str, Any]) -> str:
     """Return the repo!number reference of a snapshot."""
     return f"{pull['repo']}!{pull['number']}"
+
+
+def moment(stamp: str) -> datetime:
+    """Parse an ISO-8601 timestamp as the API writes it."""
+    return datetime.fromisoformat(stamp)
 
 
 def refs_from_search(client: httpx.Client, orgs: Sequence[str]) -> list[PullRef]:
@@ -91,17 +189,391 @@ def skip_reasons(meta: dict[str, Any]) -> tuple[str, ...]:
     return ("skipped: WIP",) if WIP_MARKER in meta["title"].upper() else ()
 
 
-def rows_from_pulls(pulls: Iterable[dict[str, Any]]) -> list[Row]:
-    """Return one row per pull request: a recorded skip or an undecided candidate."""
+def rows_from_pulls(pulls: Iterable[dict[str, Any]], policy: Policy, context: Context) -> list[Row]:
+    """Return one row per pull request: a recorded skip, a decision, or nothing for a draft."""
     rows = []
     for pull in pulls:
-        reasons = skip_reasons(pull["meta"])
-        label = pull_label(pull)
-        if reasons:
-            rows.append(Row(pull=label, action=SKIP, reasons=reasons))
+        if reasons := skip_reasons(pull["meta"]):
+            rows.append(Row(pull=pull_label(pull), action=SKIP, reasons=reasons))
         elif not pull["meta"]["draft"]:
-            rows.append(Row(pull=label, action=CANDIDATE))
+            decision = decide(pull, policy, context)
+            rows.append(
+                Row(pull=pull_label(pull), action=decision.action, reasons=decision.reasons, facts=decision.facts)
+            )
     return rows
+
+
+def parse_diff(diff: str) -> dict[str, FileDiff]:
+    """Split a unified diff into per-file changed lines and hunk starts."""
+    sections: dict[str, FileDiff] = {}
+    name, changes, starts = "", [], []
+    for line in diff.splitlines():
+        if header := FILE_HEADER.match(line):
+            if name:
+                sections[name] = FileDiff(name, tuple(changes), tuple(starts))
+            name, changes, starts = header["name"], [], []
+        elif line.startswith("diff --git"):
+            msg = f"unparsable file header: {line}"
+            raise UnparsableError(msg)
+        elif line.startswith(("+++ ", "--- ")):
+            continue
+        elif hunk := HUNK_HEADER.match(line):
+            starts.append(int(hunk["start"]))
+        elif name and line.startswith(("+", "-")):
+            changes.append((ADDED if line.startswith("+") else REMOVED, line[1:]))
+    if name:
+        sections[name] = FileDiff(name, tuple(changes), tuple(starts))
+    return sections
+
+
+def file_diff(pull: dict[str, Any], name: str) -> FileDiff:
+    """Return the diff section of one file, raising UnparsableError when the diff lacks it."""
+    sections = parse_diff(pull[DIFF_KEY])
+    if name not in sections:
+        msg = f"no diff section for {name}"
+        raise UnparsableError(msg)
+    return sections[name]
+
+
+def classify_spec_comment(sign: str, line: str) -> SpecChange:
+    """Classify a changed spec comment, or mark it unexpected."""
+    if NORMALIZE_COMMENT.match(line):
+        return SpecChange(sign, "normalize", line)
+    if COPYRIGHT_LINE.match(line):
+        return SpecChange(sign, "copyright", line)
+    return SpecChange(sign, "unexpected", f"unexpected spec comment {line.strip()}")
+
+
+def classify_spec_macro(sign: str, line: str) -> SpecChange:
+    """Classify a changed spec macro, or mark it unexpected."""
+    if cpan_version := CPAN_VERSION_MACRO.match(line):
+        return SpecChange(sign, "cpan_version", cpan_version["version"])
+    if AUTOSETUP_MACRO.match(line):
+        return SpecChange(sign, "autosetup", line)
+    if UNDEFINE_MACRO.match(line):
+        return SpecChange(sign, "undefine", line)
+    return SpecChange(sign, "unexpected", f"unexpected spec macro {line.split(maxsplit=1)[0]}")
+
+
+def classify_spec_line(sign: str, line: str) -> SpecChange:
+    """Classify one changed .spec line by the allowance it falls under, or mark it unexpected."""
+    if line.startswith("#"):
+        return classify_spec_comment(sign, line)
+    if line.startswith("%"):
+        return classify_spec_macro(sign, line)
+    key = SPEC_KEY.match(line)
+    if key is None:
+        return SpecChange(sign, "description", line)
+    if key["key"] not in SPEC_KINDS:
+        return SpecChange(sign, "unexpected", f"unexpected spec key {key['key']}")
+    return SpecChange(sign, SPEC_KINDS[key["key"]], key["value"].strip())
+
+
+def spec_changes(pull: dict[str, Any]) -> list[SpecChange]:
+    """Return the classified .spec delta of one snapshot."""
+    name = f"{pull['meta']['repo_name']}.spec"
+    return [classify_spec_line(sign, line) for sign, line in file_diff(pull, name).changes if line.strip()]
+
+
+def values(changes: Sequence[SpecChange], kind: str, sign: str) -> list[str]:
+    """Return the values of one change kind and direction, in diff order."""
+    return [change.value for change in changes if change.kind == kind and change.sign == sign]
+
+
+def spec_value(pull: dict[str, Any], kind: str) -> str:
+    """Return the single added value of one .spec kind, raising UnparsableError when it is absent."""
+    added = values(spec_changes(pull), kind, ADDED)
+    if len(added) != 1:
+        msg = f"expected one added {kind} line, found {len(added)}"
+        raise UnparsableError(msg)
+    return added[0]
+
+
+def head_commit(pull: dict[str, Any]) -> dict[str, Any]:
+    """Return the snapshot's commit for the head sha."""
+    for commit in pull["commits"]:
+        if commit["sha"] == pull["meta"]["head_sha"]:
+            return commit
+    msg = f"no commit for head {pull['meta']['head_sha']}"
+    raise UnparsableError(msg)
+
+
+def build_result(comment: dict[str, Any]) -> tuple[datetime, str, str] | None:
+    """Return the timestamp, result and body of a build comment, or None for anything else."""
+    match = BUILD_COMMENT.match(comment["body"])
+    if match is None:
+        return None
+    return moment(comment["created_at"]), match["result"], comment["body"]
+
+
+def build_results(pull: dict[str, Any]) -> list[tuple[datetime, str, str]]:
+    """Return the timestamp, result and body of every build comment."""
+    parsed = [build_result(comment) for comment in pull["comments"]]
+    return [result for result in parsed if result is not None]
+
+
+def build_url(pull: dict[str, Any]) -> str:
+    """Return the OBS project URL of the newest build comment, or an empty string without a success."""
+    results = build_results(pull)
+    if not results:
+        return ""
+    _created, result, body = max(results)
+    if result != "successful":
+        return ""
+    found = BUILD_PROJECT.search(body)
+    return found[0].rstrip(".") if found else ""
+
+
+def normalize_cpan_version(cpan_version: str) -> str:
+    """Return the rpm-ordered version of a CPAN version, as cpanspec writes it."""
+    completed = subprocess.run(
+        ["perl", "-Mversion", "-e", "print version->parse($ARGV[0])->normal", cpan_version],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode:
+        msg = f"cannot normalize {cpan_version}: {completed.stderr.strip()}"
+        raise UnparsableError(msg)
+    return completed.stdout.strip().removeprefix("v")
+
+
+def check_author(case: Case) -> str | None:
+    """G1: only the update bots may hand the tool a pull request."""
+    author = case.pull["meta"]["author"]
+    return None if author in case.policy.update_bots else f"{author} is not an update bot"
+
+
+def check_files(case: Case) -> str | None:
+    """G2: the diff may only touch the spec, the changes file and the two tarballs."""
+    pkg = case.pull["meta"]["repo_name"]
+    by_status: dict[str, list[str]] = {}
+    for changed in case.pull["files"]:
+        by_status.setdefault(changed["status"], []).append(changed["filename"])
+    if sorted(by_status.get("changed", [])) != [f"{pkg}.changes", f"{pkg}.spec"]:
+        return f"changed files are {sorted(by_status.get('changed', []))}"
+    deleted, added = by_status.get("deleted", []), by_status.get("added", [])
+    if sorted(by_status) != [ADDED, "changed", "deleted"] or len(deleted) != 1 or len(added) != 1:
+        return "expected one removed and one added tarball"
+    if not deleted[0].endswith(".tar.gz") or not added[0].endswith(".tar.gz"):
+        return "the replaced file is not a tarball"
+    return None
+
+
+def check_build(case: Case) -> str | None:
+    """G3: the newest build comment must report a success on the current head."""
+    results = build_results(case.pull)
+    if not results:
+        return "no build comment"
+    created, result, _body = max(results)
+    if result != "successful":
+        return "the newest build comment reports a failure"
+    if created <= moment(head_commit(case.pull)["created"]):
+        return "the newest build comment predates the head"
+    return None
+
+
+def check_state(case: Case) -> str | None:
+    """G4: the pull request must be open, mergeable and not carry my objection."""
+    meta = case.pull["meta"]
+    if meta["merged"]:
+        return "already merged"
+    if not meta["mergeable"]:
+        return "not mergeable"
+    if meta["draft"]:
+        return "draft"
+    if meta["base_ref"] != meta["default_branch"]:
+        return f"base is {meta['base_ref']}, not {meta['default_branch']}"
+    standing = [
+        review
+        for review in case.pull["reviews"]
+        if review["author"] == case.policy.actor
+        and review["state"] == "CHANGES_REQUESTED"
+        and not review["dismissed"]
+        and review["commit_id"] in {"", meta["head_sha"]}
+    ]
+    return "my CHANGES_REQUESTED stands" if standing else None
+
+
+def check_version(case: Case) -> str | None:
+    """G5: the spec version must be the normalized cpan_version the tarball carries."""
+    version, cpan_version = spec_value(case.pull, "version"), spec_value(case.pull, "cpan_version")
+    expected = normalize_cpan_version(cpan_version)
+    if version != expected:
+        return f"Version {version} is not the normalized {cpan_version} ({expected})"
+    tarballs = [
+        changed["filename"]
+        for changed in case.pull["files"]
+        if changed["status"] == ADDED and changed["filename"].endswith(".tar.gz")
+    ]
+    if len(tarballs) != 1 or not tarballs[0].endswith(f"-{cpan_version}.tar.gz"):
+        return f"the added tarball does not carry {cpan_version}"
+    return None
+
+
+def check_unexpected(changes: Sequence[SpecChange]) -> str | None:
+    """Return why a changed line falls outside the mechanical cpanspec vocabulary."""
+    unexpected = values(changes, "unexpected", ADDED) + values(changes, "unexpected", REMOVED)
+    return unexpected[0] if unexpected else None
+
+
+def check_pairs(changes: Sequence[SpecChange]) -> str | None:
+    """Return why a spec key changed in a shape the allowance does not cover."""
+    for kind in PAIRED_KINDS:
+        added, removed = values(changes, kind, ADDED), values(changes, kind, REMOVED)
+        if len(added) > 1 or len(removed) > 1:
+            return f"{kind} changed on more than one line"
+        if len(added) != len(removed):
+            return f"{kind} has {len(added)} added and {len(removed)} removed lines"
+    for kind in SINGLE_KINDS:
+        if len(values(changes, kind, ADDED)) > 1 or len(values(changes, kind, REMOVED)) > 1:
+            return f"{kind} changed on more than one line"
+    return None
+
+
+def check_blocks(changes: Sequence[SpecChange]) -> str | None:
+    """Return why a block entry is not covered by the allowance."""
+    for sign in (ADDED, REMOVED):
+        if values(changes, "undefine", sign) and not values(changes, "provides", sign):
+            return "%undefine __perllib_provides without a Provides change"
+    return None
+
+
+def check_moved_values(changes: Sequence[SpecChange]) -> str | None:
+    """Return why a moved single-valued entry changed beyond its allowance."""
+    for kind, detail in MOVED_ALLOWANCE.items():
+        added, removed = values(changes, kind, ADDED), values(changes, kind, REMOVED)
+        if not added:
+            continue
+        expected = removed[0].replace("%{version}", "%{cpan_version}") if kind == "source0" else removed[0]
+        if added[0] != expected:
+            return detail
+    return None
+
+
+def check_spec_delta(case: Case) -> str | None:
+    """G6: the spec delta must stay inside the mechanical cpanspec vocabulary."""
+    changes = spec_changes(case.pull)
+    return check_unexpected(changes) or check_pairs(changes) or check_blocks(changes) or check_moved_values(changes)
+
+
+def check_changes_shape(changes: FileDiff) -> str | None:
+    """G7: the changes file may only gain one entry, at the top, and lose nothing."""
+    if any(sign == REMOVED for sign, _line in changes.changes):
+        return "the top entry lost lines"
+    if changes.hunk_starts != (1,):
+        return "the entry is not added at the top"
+    if not changes.changes or changes.changes[0][1] != CHANGES_SEPARATOR:
+        return "the entry does not start with the separator"
+    return None
+
+
+def check_changes_header(changes: FileDiff, pull: dict[str, Any]) -> str | None:
+    """G7: the new entry must name the author of the head commit."""
+    header = next((line for sign, line in changes.changes[1:] if sign == ADDED and line.strip()), "")
+    match = CHANGES_HEADER.match(header)
+    if match is None:
+        return f"the header {header!r} is not '<Weekday> <Mon> <d> <HH:MM:SS> UTC <YYYY> - <name> <email>'"
+    if match["email"] != head_commit(pull)["author_email"]:
+        return "the header does not name the commit author"
+    return None
+
+
+def check_changes_body(changes: FileDiff, pull: dict[str, Any]) -> str | None:
+    """G7: the new entry must state the version it updates to."""
+    updated = f"- updated to {spec_value(pull, 'version')} ({spec_value(pull, 'cpan_version')})"
+    return None if updated in "\n".join(line for _sign, line in changes.changes) else f"the body lacks {updated!r}"
+
+
+def check_changes(case: Case) -> str | None:
+    """G7: the changes file may only gain one complete bot entry at the top."""
+    changes = file_diff(case.pull, f"{case.pull['meta']['repo_name']}.changes")
+    return (
+        check_changes_shape(changes)
+        or check_changes_header(changes, case.pull)
+        or check_changes_body(changes, case.pull)
+    )
+
+
+def check_hints(case: Case) -> str | None:
+    """G8: an unchecked CHECK hint in the body needs a human."""
+    match = UNCHECKED_HINT.search(case.pull["meta"]["body"])
+    return f"unchecked hint {match['hint']}" if match else None
+
+
+def check_caps(case: Case) -> str | None:
+    """G9: the org, the diff size and the merge budgets must allow the merge."""
+    meta, policy = case.pull["meta"], case.policy
+    owner = case.pull["repo"].split("/", 1)[0]
+    if owner not in policy.merge_orgs:
+        return f"{owner} is not in --merge-orgs"
+    lines = meta["additions"] + meta["deletions"]
+    if lines > policy.max_diff_lines:
+        return f"{lines} changed lines exceed {policy.max_diff_lines}"
+    if case.context.merges_this_run >= policy.max_merges:
+        return f"--limit of {policy.max_merges} merges per run reached"
+    if case.context.merges_today >= policy.max_merges_per_day:
+        return f"{policy.max_merges_per_day} merges per day reached"
+    return None
+
+
+def check_settle(case: Case) -> str | None:
+    """G10: a late push or build comment must not race the merge."""
+    idle = case.context.now - moment(case.pull["meta"]["updated_at"])
+    if idle < timedelta(minutes=case.policy.settle_minutes):
+        return f"idle for only {int(idle.total_seconds() // 60)} of {case.policy.settle_minutes} minutes"
+    return None
+
+
+def check_deny(case: Case) -> str | None:
+    """G11: a package on the deny list never merges."""
+    pkg = case.pull["meta"]["repo_name"]
+    return f"{pkg} is on the --never list" if pkg in case.policy.never else None
+
+
+RULES = (
+    ("G1 author", check_author),
+    ("G2 files", check_files),
+    ("G3 build", check_build),
+    ("G4 state", check_state),
+    ("G5 version", check_version),
+    ("G6 spec delta", check_spec_delta),
+    ("G7 changes delta", check_changes),
+    ("G8 hints", check_hints),
+    ("G9 caps", check_caps),
+    ("G10 settle", check_settle),
+    ("G11 deny list", check_deny),
+)
+
+
+def facts(case: Case) -> dict[str, Any]:
+    """Return the facts the ledger and the approval body need, never raising."""
+    found: dict[str, Any] = {
+        "head_sha": case.pull["meta"]["head_sha"],
+        "build_url": build_url(case.pull),
+        "version": "",
+        "cpan_version": "",
+    }
+    try:
+        found["version"] = spec_value(case.pull, "version")
+        found["cpan_version"] = spec_value(case.pull, "cpan_version")
+    except UnparsableError:
+        return found
+    return found
+
+
+def decide(pull: dict[str, Any], policy: Policy, context: Context) -> Decision:
+    """Run the rule table over one snapshot; the first failing rule names the reason."""
+    case = Case(pull=pull, policy=policy, context=context)
+    found = facts(case)
+    for name, rule in RULES:
+        try:
+            detail = rule(case)
+        except UnparsableError as err:
+            detail = str(err)
+        if detail is not None:
+            return Decision(action=ESCALATE, reasons=(f"{name}: {detail}",), facts=found)
+    return Decision(action=MERGE, reasons=(), facts=found)
 
 
 def reduce_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -131,8 +603,15 @@ def reduce_meta(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def reduce_commit(commit: dict[str, Any]) -> dict[str, Any]:
-    """Keep the commit facts that date a build comment against the head."""
-    return {"sha": commit["sha"], "created": commit["created"], "message": commit["commit"]["message"]}
+    """Keep the commit facts that date a build comment and name the changes author."""
+    author = commit["commit"]["author"]
+    return {
+        "sha": commit["sha"],
+        "created": commit["created"],
+        "message": commit["commit"]["message"],
+        "author_name": author["name"],
+        "author_email": author["email"],
+    }
 
 
 def reduce_comment(comment: dict[str, Any]) -> dict[str, Any]:
@@ -150,6 +629,7 @@ def reduce_review(review: dict[str, Any]) -> dict[str, Any]:
         "author": review["user"]["login"],
         "state": review["state"],
         "commit_id": review.get("commit_id") or "",
+        "dismissed": bool(review.get("dismissed")),
         "submitted_at": review.get("submitted_at") or "",
     }
 
@@ -252,6 +732,13 @@ def main(
         help="Replay a recorded snapshot file or corpus directory instead of calling the API.",
     ),
     record_dir: Path | None = typer.Option(None, "--record", help="Write the fetched snapshots here."),
+    actor: str = typer.Option(DEFAULT_ACTOR, "--actor", help="My login, whose objection blocks a merge."),
+    merge_orgs: list[str] = typer.Option([], "--merge-orgs", help="Orgs the merge may act on."),
+    never: list[str] = typer.Option([], "--never", help="Packages that never merge, after a bad merge."),
+    max_diff_lines: int = typer.Option(2000, "--max-diff-lines", help="Largest diff G9 accepts."),
+    limit: int = typer.Option(10, "--limit", help="Merge cap per run."),
+    max_merges_per_day: int = typer.Option(3, "--max-merges-per-day", help="Daily merge cap."),
+    settle_minutes: int = typer.Option(15, "--settle-minutes", help="Minutes a PR must be idle (G10)."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report only, change nothing."),
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
 ) -> None:
@@ -263,12 +750,23 @@ def main(
         typer.echo("error: --input replays what was recorded; --orgs and --only filter the live queue", err=True)
         raise typer.Exit(code=2)
     orgs_used = orgs or list(DEFAULT_ORGS)
+    policy = Policy(
+        actor=actor,
+        orgs=tuple(orgs_used),
+        merge_orgs=frozenset(merge_orgs or orgs_used),
+        never=frozenset(never),
+        max_diff_lines=max_diff_lines,
+        max_merges=limit,
+        max_merges_per_day=max_merges_per_day,
+        settle_minutes=settle_minutes,
+    )
     pulls = (
         load_pulls(input_path)
         if input_path is not None
         else fetch_pulls(base_url, token_file, orgs_used, only, record_dir)
     )
-    report(rows_from_pulls(pulls), orgs_used, as_json=as_json)
+    context = Context(now=datetime.now(tz=UTC))
+    report(rows_from_pulls(pulls, policy, context), orgs_used, as_json=as_json)
 
 
 if __name__ == "__main__":

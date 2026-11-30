@@ -13,6 +13,8 @@
   ],
   "commits": [
     {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
       "created": "2026-11-29T14:18:48Z",
       "message": "Automatic update to Sereal-Encoder-7.009.tar.gz\n",
       "sha": "b58d8066b1263090293606f0da8eb619ae145f316c8e4e267adfce94d8468cf4"
@@ -71,42 +73,49 @@
     {
       "author": "computersalat",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:37+01:00"
     },
     {
       "author": "dstoecker",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:37+01:00"
     },
     {
       "author": "kraih",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:37+01:00"
     },
     {
       "author": "okurz",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:37+01:00"
     },
     {
       "author": "rjschwei",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:38+01:00"
     },
     {
       "author": "smithfarm",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:38+01:00"
     },
     {
       "author": "tinita",
       "commit_id": "",
+      "dismissed": false,
       "state": "REQUEST_REVIEW",
       "submitted_at": "2026-11-24T16:58:38+01:00"
     }
