@@ -139,9 +139,17 @@ def test_run_arm_passes_the_sample_and_the_runner(sut, tmp_path, mocker):
     assert wall >= 0
     command = run.call_args.args[0]
     assert command[command.index("--runner") + 1] == "bwrap"
+    assert command[command.index("--timeout") + 1] == "1800.0"
     assert command[command.index("--pr") + 1] == "a/b#1"
     assert "--no-post" in command
     assert (tmp_path / "guarded-1.out").exists()
+
+
+def test_run_arm_takes_a_longer_session_timeout(sut, tmp_path, mocker):
+    run = mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0))
+    sut.run_arm("baseline", ["a/b#1"], tmp_path / "logs", "m", timeout=900.0)
+    command = run.call_args.args[0]
+    assert command[command.index("--timeout") + 1] == "900.0"
 
 
 def test_aggregate_takes_the_modal_verdict_and_the_worst_run(sut):
@@ -266,9 +274,11 @@ def test_write_report_names_the_models_and_the_criteria(sut, tmp_path):
         model="review-model",
         judge_model="judge-model",
         wall={"baseline": 1.0, "guarded": 2.0},
+        timeout=1800.0,
     )
     text = path.read_text(encoding="utf-8")
     assert "review-model" in text
+    assert "- Session timeout: 1800 s per session in both arms" in text
     assert "judge-model" in text
     assert "| a/b#1 | nits |" in text
     assert "FAIL `verdict_agreement`" in text
@@ -283,8 +293,9 @@ def test_git_revision_reads_the_scripts_repository(sut, mocker):
 def write_arms(specs):
     """Return a run_arm replacement that writes the artifacts of one arm."""
 
-    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str, *, repeat: int = 1) -> float:
+    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str, *, repeat: int = 1, timeout: float = 0.0) -> float:
         assert repeat >= 1
+        assert timeout > 0
         for spec in specs:
             write_arm(log_dir, spec, gate={"ok": True, "body": "", "injection": []})
         return 1.0
