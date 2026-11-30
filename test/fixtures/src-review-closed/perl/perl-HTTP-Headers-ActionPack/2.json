@@ -1,0 +1,140 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1225/perl-HTTP-Headers-ActionPack)\n",
+      "created_at": "2026-11-07T00:00:33+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1225.\n",
+      "created_at": "2026-11-07T00:07:41+01:00"
+    },
+    {
+      "author": "tinita",
+      "body": "-> https://build.opensuse.org/request/show/1396091 devel:languages:perl / perl-Test-Timer -> openSUSE:Factory",
+      "created_at": "2026-11-08T00:08:48+01:00"
+    },
+    {
+      "author": "tinita",
+      "body": "> - [x] CHECK: Possibly security relevant changes\r\n\r\nhttps://bugzilla.suse.com/show_bug.cgi?id=1287831\r\n",
+      "created_at": "2026-11-08T23:46:19+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-08T00:03:15+01:00",
+      "message": "Add changelog entry\n\nThe entries were reformatted upstream\n",
+      "sha": "489bb88e845af03bb2ed0d9475dcaea8a3fd128eccf628fd8fcacd2200a66b04"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-06T22:56:25Z",
+      "message": "Automatic update to HTTP-Headers-ActionPack-0.10.tar.gz\n",
+      "sha": "94e3739c52035ce91c43e3be46d638f2c68df0a37865a323a228efac6bd9b0f2"
+    }
+  ],
+  "files": [
+    {
+      "additions": 12,
+      "deletions": 0,
+      "filename": "perl-HTTP-Headers-ActionPack.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 41,
+      "deletions": 18,
+      "filename": "perl-HTTP-Headers-ActionPack.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "HTTP-Headers-ActionPack-0.09.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "HTTP-Headers-ActionPack-0.10.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 56,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Could not generate diff from Changes, using `diff`\r\n- [x] CHECK: Possibly security relevant changes\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-06T23:56:46+01:00",
+    "default_branch": "main",
+    "deletions": 21,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-HTTP-Headers-ActionPack",
+    "head_sha": "489bb88e845af03bb2ed0d9475dcaea8a3fd128eccf628fd8fcacd2200a66b04",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-08T23:46:51+01:00",
+    "repo_name": "perl-HTTP-Headers-ActionPack",
+    "state": "closed",
+    "title": "Automatic update to HTTP-Headers-ActionPack-0.10.tar.gz",
+    "updated_at": "2026-11-08T23:47:12+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-HTTP-Headers-ActionPack",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:57:16+01:00"
+    }
+  ]
+}

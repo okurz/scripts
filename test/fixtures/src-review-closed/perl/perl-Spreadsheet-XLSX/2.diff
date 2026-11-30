@@ -1,0 +1,127 @@
+diff --git a/perl-Spreadsheet-XLSX.changes b/perl-Spreadsheet-XLSX.changes
+index e831586..b87e16f 100644
+--- a/perl-Spreadsheet-XLSX.changes
++++ b/perl-Spreadsheet-XLSX.changes
+@@ -1,3 +1,62 @@
++-------------------------------------------------------------------
++Mon Nov 16 13:46:13 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.210.0 (0.21)
++   see /usr/share/doc/packages/perl-Spreadsheet-XLSX/Changes
++
++  0.21  2026-11-15
++      - Decode XML entities and numeric character references once in worksheet
++        names before optional character conversion (RT #50705). Support lookup
++        by decoded names and report undefined name conversion results.
++      - Abort with a clear error when a string converter returns undef
++        (RT #84528), while continuing to accept empty converted strings.
++      - Decode predefined XML entities and numeric character references once
++        in shared and inline strings, including rich text and phonetic hints
++        (RT #93962). Decode before the optional converter, preserve literal
++        entity text and add the original workbook as a regression fixture.
++      - Resolve built-in number formats and apply row/column default styles
++        when a cell has no explicit style (RT #101636). Cell styles override
++        row styles, which override column defaults; preserve raw values.
++        Add regression tests for decimals, percentages and built-in dates.
++      - Resolve absolute and relative worksheet relationship targets and
++        normalize dot segments (RT #86667). Report missing targets with sheet
++        and relationship details; reject external targets and root traversal.
++        Preserve chartsheet placeholders and add regression tests.
++      - Replace legacy match and postmatch variables with local captures and
++        match lengths (RT #70879), without raising the minimum Perl version.
++      - Preserve token boundaries around escaped and quoted literals when
++        detecting date formats (RT #87746). Add the original workbook and
++        regression tests for date types, raw values and formatted output.
++      - Handle line breaks and other XML whitespace in Relationship tags
++        (RT #111087). Add regression tests for LF, CRLF and attribute order.
++      - Avoid uninitialized-value warnings for undefined shared-string cell
++        values during parsing and formatting (RT #114521). Preserve raw undef
++        values and add regression tests.
++      - Fix short and long weekday formatting and recognize standalone date
++        and AM/PM formats as date/time cells (RT #117007). Ignore quoted and
++        escaped literals during date-type detection; add regression tests.
++      - Support inlineStr cells (RT #117462, #83399), including rich text,
++        whitespace, empty strings, converters and separate phonetic metadata.
++        Share text extraction with shared strings; add regression tests.
++      - Fix AM/PM and A/P time formatting, including uppercase tokens, noon
++        and midnight (RT #119170). Preserve raw date/time values and types.
++      - Ignore the x15:workbookPr extension instead of rejecting it as a
++        prefixed data element. Add the original RT #119170 workbook as a test.
++      - Keep phonetic hints out of shared-string cell values (RT #122340).
++        Expose hints and their properties separately as RPh and PhoneticPr.
++      - Report obvious XML syntax errors and unsupported prefixed elements
++        with the XML member name; recommend Spreadsheet::ParseXLSX for prefixed
++        files (RT #124409). Document that XML is not fully validated.
++      - Include worksheet, XML member and invalid address in cell-reference
++        errors. No new XML parser dependency is required.
++      - Preserve custom number formats referenced by multiple cell styles
++        (RT #132420). Add regression tests for repeated format IDs.
++      - Move MaxCol initialization outside the row loop in the SYNOPSIS
++        example (RT #140481).
++      - Remove unused variables from ValFmt (RT #158167).
++      - Fix multiline cell values and value tags with attributes (GitHub PR #1).
++        Preserve whitespace and add regression tests.
++
+ -------------------------------------------------------------------
+ Fri Oct 30 11:29:45 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Spreadsheet-XLSX.spec b/perl-Spreadsheet-XLSX.spec
+index 1f2c8a1..edcda8a 100644
+--- a/perl-Spreadsheet-XLSX.spec
++++ b/perl-Spreadsheet-XLSX.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Spreadsheet-XLSX
+ Name:           perl-Spreadsheet-XLSX
+-Version:        0.200.0
++Version:        0.210.0
+ Release:        0
+-# 0.20 -> normalize -> 0.200.0
+-%define cpan_version 0.20
++# 0.21 -> normalize -> 0.210.0
++%define cpan_version 0.21
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Perl extension for reading MS Excel 2007 files
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -44,23 +44,6 @@ Provides:       perl(Spreadsheet::XLSX::Utility2007) = %{version}
+ %{perl_requires}
+ 
+ %description
+-ZIP input is limited to 10,000 entries, 64 MiB per uncompressed member, and
+-256 MiB of total declared uncompressed data, including unused members.
+-Members used by the parser are decompressed incrementally and their actual
+-sizes are checked against the limits and ZIP metadata. Exceeding a limit or
+-encountering inconsistent sizes raises an exception.
+-
+-Applications needing different limits can scope them to a parsing
+-operation:
+-
+-    local $Spreadsheet::XLSX::MAX_MEMBER_SIZE = 128 * 1024 * 1024;
+-    local $Spreadsheet::XLSX::MAX_TOTAL_SIZE = 512 * 1024 * 1024;
+-    local $Spreadsheet::XLSX::MAX_MEMBERS = 20000;
+-    my $excel = Spreadsheet::XLSX->new($filename);
+-
+-These limits bound uncompressed input, not the total memory used by parsed
+-cells and XML processing.
+-
+ This module is a (quick and dirty) emulation of Spreadsheet::ParseExcel for
+ Excel 2007 (.xlsx) file format. It supports styles and many of Excel's
+ quirks, but not all. It populates the classes from Spreadsheet::ParseExcel
+diff --git a/Spreadsheet-XLSX-0.20.tar.gz b/Spreadsheet-XLSX-0.20.tar.gz
+deleted file mode 100644
+index e672587..0000000
+--- a/Spreadsheet-XLSX-0.20.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:5add7b91c4845809b065a1b61e326627b0019aaec91078b1efa54842c9a7ab5d
+-size 89884
+diff --git a/Spreadsheet-XLSX-0.21.tar.gz b/Spreadsheet-XLSX-0.21.tar.gz
+new file mode 100644
+index 0000000..3c3450c
+--- /dev/null
++++ b/Spreadsheet-XLSX-0.21.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:0a98af34459f764471548e29204eaaa62fbb9dbf11b76d0d812c1fb4eab828bd
++size 135146

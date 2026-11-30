@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1263/perl-CPAN-Perl-Releases)\n",
+      "created_at": "2026-11-19T15:30:43+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1263.\n",
+      "created_at": "2026-11-19T17:25:26+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-29T14:43:38+01:00",
+      "message": "Fix changelog entry\n",
+      "sha": "cb333262c542413e86d2e7f82c2c56124cee13b3b45b7ae0be4d088cc67a699d"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-19T14:26:58Z",
+      "message": "Automatic update to CPAN-Perl-Releases-5.20261119.tar.gz\n",
+      "sha": "ea6618edbcd52e2550e57098ef575d79e7a7a8df8b17c3ed3078a7d27aee16ea"
+    }
+  ],
+  "files": [
+    {
+      "additions": 14,
+      "deletions": 0,
+      "filename": "perl-CPAN-Perl-Releases.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-CPAN-Perl-Releases.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "CPAN-Perl-Releases-5.20261022.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "CPAN-Perl-Releases-5.20261119.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 20,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Could not generate diff from Changes, using `diff`\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-19T15:27:13+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-CPAN-Perl-Releases",
+    "head_sha": "cb333262c542413e86d2e7f82c2c56124cee13b3b45b7ae0be4d088cc67a699d",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-29T14:44:53+01:00",
+    "repo_name": "perl-CPAN-Perl-Releases",
+    "state": "closed",
+    "title": "Automatic update to CPAN-Perl-Releases-5.20261119.tar.gz",
+    "updated_at": "2026-11-29T14:45:06+01:00"
+  },
+  "number": 19,
+  "repo": "perl/perl-CPAN-Perl-Releases",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:27:43+01:00"
+    }
+  ]
+}

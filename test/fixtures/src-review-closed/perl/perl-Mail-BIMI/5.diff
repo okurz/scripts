@@ -1,0 +1,62 @@
+diff --git a/perl-Mail-BIMI.changes b/perl-Mail-BIMI.changes
+index 56899a3..079d698 100644
+--- a/perl-Mail-BIMI.changes
++++ b/perl-Mail-BIMI.changes
+@@ -1,3 +1,13 @@
++-------------------------------------------------------------------
++Mon Nov 16 13:41:50 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.202.611.160 (3.20261116)
++   see /usr/share/doc/packages/perl-Mail-BIMI/Changes
++
++  3.20261116 2026-11-16 Australia/Melbourne
++    - Indicator: Enforce svg_max_size while decompressing gzipped SVGs, rather
++      than after, to prevent memory exhaustion from gzip bombs.
++
+ -------------------------------------------------------------------
+ Mon Aug 24 05:55:31 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Mail-BIMI.spec b/perl-Mail-BIMI.spec
+index 8164164..22bca99 100644
+--- a/perl-Mail-BIMI.spec
++++ b/perl-Mail-BIMI.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Mail-BIMI
+ Name:           perl-Mail-BIMI
+-Version:        3.202.608.240
++Version:        3.202.611.160
+ Release:        0
+-# 3.20260824 -> normalize -> 3.202.608.240
+-%define cpan_version 3.20260824
++# 3.20261116 -> normalize -> 3.202.611.160
++%define cpan_version 3.20261116
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        BIMI object
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -41,6 +41,7 @@ BuildRequires:  perl(Crypt::OpenSSL::X509) >= 1.812
+ BuildRequires:  perl(Digest::SHA)
+ BuildRequires:  perl(File::Slurp)
+ BuildRequires:  perl(HTTP::Tiny::Paranoid)
++BuildRequires:  perl(IO::Compress::Gzip)
+ BuildRequires:  perl(IO::Uncompress::Gunzip)
+ BuildRequires:  perl(Import::Into)
+ BuildRequires:  perl(JSON)
+diff --git a/Mail-BIMI-3.20260824.tar.gz b/Mail-BIMI-3.20260824.tar.gz
+deleted file mode 100644
+index fe75c66..0000000
+--- a/Mail-BIMI-3.20260824.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:a28b6490a5d46a0b67c1a8e80110dafe209d1d20df3fdcd1a5babf3f20bb9c7e
+-size 133915
+diff --git a/Mail-BIMI-3.20261116.tar.gz b/Mail-BIMI-3.20261116.tar.gz
+new file mode 100644
+index 0000000..453d37c
+--- /dev/null
++++ b/Mail-BIMI-3.20261116.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:d59c293be0f00616cccb8917bef3a9eb6d39a51d4038537d327e1e0b84889335
++size 134519

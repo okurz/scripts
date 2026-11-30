@@ -1,0 +1,54 @@
+diff --git a/perl-B-Utils.changes b/perl-B-Utils.changes
+index f757274..86fb775 100644
+--- a/perl-B-Utils.changes
++++ b/perl-B-Utils.changes
+@@ -1,3 +1,13 @@
++-------------------------------------------------------------------
++Wed Nov 11 12:44:05 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.290.0 (0.29)
++   see /usr/share/doc/packages/perl-B-Utils/Changes
++
++  0.29      2026-11-10 22:02:10Z
++     - adjust tests to handle a change in perl 5.45.5 (see perl issue
++       #24827) (PR #3, Richard Leach)
++
+ -------------------------------------------------------------------
+ Thu Nov  5 15:12:58 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-B-Utils.spec b/perl-B-Utils.spec
+index 396e968..9538aa2 100644
+--- a/perl-B-Utils.spec
++++ b/perl-B-Utils.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name B-Utils
+ Name:           perl-B-Utils
+-Version:        0.280.0
++Version:        0.290.0
+ Release:        0
+-# 0.28 -> normalize -> 0.280.0
+-%define cpan_version 0.28
++# 0.29 -> normalize -> 0.290.0
++%define cpan_version 0.29
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Helper functions for op tree manipulation
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/B-Utils-0.28.tar.gz b/B-Utils-0.28.tar.gz
+deleted file mode 100644
+index 6f533c1..0000000
+--- a/B-Utils-0.28.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:04c002fd75a3365e217ae4a8cc265d0be8061e83ca5b5eea49359f08983531c6
+-size 159091
+diff --git a/B-Utils-0.29.tar.gz b/B-Utils-0.29.tar.gz
+new file mode 100644
+index 0000000..34b05c9
+--- /dev/null
++++ b/B-Utils-0.29.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:8b0d4b3635a746159f3b3fc5e0aeb4cb54c8ffa0369f2ea5c19e9f8d06a14487
++size 159427

@@ -1,0 +1,81 @@
+diff --git a/perl-Cookie-Baker.changes b/perl-Cookie-Baker.changes
+index f91432a..33a4b06 100644
+--- a/perl-Cookie-Baker.changes
++++ b/perl-Cookie-Baker.changes
+@@ -1,3 +1,14 @@
++-------------------------------------------------------------------
++Thu Nov 12 13:46:36 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.140.0 (0.14)
++   see /usr/share/doc/packages/perl-Cookie-Baker/Changes
++
++  0.14 2026-11-12T09:32:20Z
++     - fix use of hex #23
++  0.13 2026-11-08T07:54:40Z
++     - add validations for some values
++
+ -------------------------------------------------------------------
+ Fri Mar  8 22:02:59 UTC 2024 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Cookie-Baker.spec b/perl-Cookie-Baker.spec
+index b86c879..6886795 100644
+--- a/perl-Cookie-Baker.spec
++++ b/perl-Cookie-Baker.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Cookie-Baker
+ #
+-# Copyright (c) 2024 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,9 +18,10 @@
+ 
+ %define cpan_name Cookie-Baker
+ Name:           perl-Cookie-Baker
+-Version:        0.120.0
++Version:        0.140.0
+ Release:        0
+-%define cpan_version 0.12
++# 0.14 -> normalize -> 0.140.0
++%define cpan_version 0.14
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Cookie string generator / parser
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -31,7 +32,7 @@ BuildArch:      noarch
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
+ BuildRequires:  perl(Module::Build)
+-BuildRequires:  perl(Module::Build::Tiny) >= 0.035
++BuildRequires:  perl(Module::Build::Tiny) >= 0.35
+ BuildRequires:  perl(Test::More) >= 0.98
+ BuildRequires:  perl(Test::Time)
+ BuildRequires:  perl(URI::Escape)
+@@ -44,7 +45,7 @@ Provides:       perl(Cookie::Baker) = %{version}
+ Cookie::Baker provides simple cookie string generator and parser.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Build.PL --installdirs=vendor
+diff --git a/Cookie-Baker-0.12.tar.gz b/Cookie-Baker-0.12.tar.gz
+deleted file mode 100644
+index d9e28ae..0000000
+--- a/Cookie-Baker-0.12.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:9b04df5d47dcd45ac4299626a10ec990fb40c94ee5a6300c3a88bdfb3575ec29
+-size 12845
+diff --git a/Cookie-Baker-0.14.tar.gz b/Cookie-Baker-0.14.tar.gz
+new file mode 100644
+index 0000000..7bd9986
+--- /dev/null
++++ b/Cookie-Baker-0.14.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:db7fb1ec4f9c997cb64fa69ad79577b3a7bea91788f9fd3d1624dcd43c0f9d25
++size 13406

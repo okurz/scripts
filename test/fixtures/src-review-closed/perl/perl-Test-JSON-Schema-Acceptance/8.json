@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1239/perl-Test-JSON-Schema-Acceptance)\n",
+      "created_at": "2026-11-10T14:36:43+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1239.\n",
+      "created_at": "2026-11-10T14:50:25+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-10T13:33:56Z",
+      "message": "Automatic update to Test-JSON-Schema-Acceptance-1.041.tar.gz\n",
+      "sha": "b6f2416359597a289bdb0d0acbe98a3398899b5f38926e244e30d3a15eb9a244"
+    }
+  ],
+  "files": [
+    {
+      "additions": 13,
+      "deletions": 0,
+      "filename": "perl-Test-JSON-Schema-Acceptance.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Test-JSON-Schema-Acceptance.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Test-JSON-Schema-Acceptance-1.040.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Test-JSON-Schema-Acceptance-1.041.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 19,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-10T14:34:11+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Test-JSON-Schema-Acceptance",
+    "head_sha": "b6f2416359597a289bdb0d0acbe98a3398899b5f38926e244e30d3a15eb9a244",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:09:52+01:00",
+    "repo_name": "perl-Test-JSON-Schema-Acceptance",
+    "state": "closed",
+    "title": "Automatic update to Test-JSON-Schema-Acceptance-1.041.tar.gz",
+    "updated_at": "2026-11-18T12:10:13+01:00"
+  },
+  "number": 8,
+  "repo": "perl/perl-Test-JSON-Schema-Acceptance",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:41+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:41+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:41+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:42+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:42+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:42+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:34:42+01:00"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1248/perl-Sereal-Decoder)\n",
+      "created_at": "2026-11-12T14:52:08+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1248.\n",
+      "created_at": "2026-11-12T14:58:56+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-16T13:44:40Z",
+      "message": "Automatic update to Sereal-Decoder-7.003.tar.gz\n",
+      "sha": "ca1e262e6b6955e479081bde16ed3726c6f2fb11594fb11e858ad5c9a7fc0990"
+    }
+  ],
+  "files": [
+    {
+      "additions": 28,
+      "deletions": 0,
+      "filename": "perl-Sereal-Decoder.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Sereal-Decoder.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Sereal-Decoder-7.001.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Sereal-Decoder-7.003.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 90,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-12T14:51:04+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Sereal-Decoder",
+    "head_sha": "4254b35c5b472a7c6b6d760273148b21a3dfdaeb38be3039a7f59f1e1ec084a7",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:11:07+01:00",
+    "repo_name": "perl-Sereal-Decoder",
+    "state": "closed",
+    "title": "Automatic update to Sereal-Decoder-7.002.tar.gz",
+    "updated_at": "2026-11-18T12:11:29+01:00"
+  },
+  "number": 7,
+  "repo": "perl/perl-Sereal-Decoder",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:34+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:34+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:34+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:35+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:35+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:35+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:51:35+01:00"
+    }
+  ]
+}

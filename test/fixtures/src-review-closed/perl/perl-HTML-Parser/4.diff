@@ -1,0 +1,54 @@
+diff --git a/perl-HTML-Parser.changes b/perl-HTML-Parser.changes
+index f4f1305..e04a795 100644
+--- a/perl-HTML-Parser.changes
++++ b/perl-HTML-Parser.changes
+@@ -1,3 +1,13 @@
++-------------------------------------------------------------------
++Thu Nov 19 14:28:37 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.870.0 (3.87)
++   see /usr/share/doc/packages/perl-HTML-Parser/Changes
++
++  3.87      2026-11-18
++      - Retain entity values across stringification callbacks (GH#72)
++        (Yves Orton)
++
+ -------------------------------------------------------------------
+ Sun Sep 20 09:51:08 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-HTML-Parser.spec b/perl-HTML-Parser.spec
+index dfcb8d4..d8b2d94 100644
+--- a/perl-HTML-Parser.spec
++++ b/perl-HTML-Parser.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name HTML-Parser
+ Name:           perl-HTML-Parser
+-Version:        3.860.0
++Version:        3.870.0
+ Release:        0
+-# 3.86 -> normalize -> 3.860.0
+-%define cpan_version 3.86
++# 3.87 -> normalize -> 3.870.0
++%define cpan_version 3.87
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        HTML parser class
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/HTML-Parser-3.86.tar.gz b/HTML-Parser-3.86.tar.gz
+deleted file mode 100644
+index 2a88031..0000000
+--- a/HTML-Parser-3.86.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:5305e1d5faa70ee0aa282d85a5c9aa93911e8c7afa590ad1ced5703a544e20f6
+-size 152999
+diff --git a/HTML-Parser-3.87.tar.gz b/HTML-Parser-3.87.tar.gz
+new file mode 100644
+index 0000000..3e5d7cf
+--- /dev/null
++++ b/HTML-Parser-3.87.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:04342b30b3b1675041b28cfecb693a3d3a0c051587cc40b746a7f9a72a7e3b8a
++size 153602

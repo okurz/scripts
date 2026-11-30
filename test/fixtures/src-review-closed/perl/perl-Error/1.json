@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1186/perl-Error)\n",
+      "created_at": "2026-10-28T12:23:26+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1186.\n",
+      "created_at": "2026-10-28T12:39:08+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-10-28T11:21:30Z",
+      "message": "Automatic update to Error-0.17031.tar.gz\n",
+      "sha": "2f964421a422b9fe3a9d0a4635e3e5a3d788c6c14735c885e996ad2edd1c7b73"
+    }
+  ],
+  "files": [
+    {
+      "additions": 6,
+      "deletions": 0,
+      "filename": "perl-Error.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 5,
+      "deletions": 12,
+      "filename": "perl-Error.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Error-0.17030.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Error-0.17031.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 19,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 3,
+    "created_at": "2026-10-28T12:21:48+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Error",
+    "head_sha": "a12d7d399ffa8299916a44ec2512c1381202da8e76bad66b25cb9de9c3b804e2",
+    "mergeable": true,
+    "merged": false,
+    "merged_at": null,
+    "repo_name": "perl-Error",
+    "state": "closed",
+    "title": "Automatic update to Error-0.17031.tar.gz",
+    "updated_at": "2026-11-05T16:06:53+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-Error",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:18+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:18+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:18+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:18+01:00"
+    },
+    {
+      "author": "pgajdos",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:19+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:19+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:19+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-10-28T12:22:19+01:00"
+    }
+  ]
+}

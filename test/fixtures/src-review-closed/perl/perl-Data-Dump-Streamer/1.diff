@@ -1,0 +1,111 @@
+diff --git a/perl-Data-Dump-Streamer.changes b/perl-Data-Dump-Streamer.changes
+index 1244242..895cc0e 100644
+--- a/perl-Data-Dump-Streamer.changes
++++ b/perl-Data-Dump-Streamer.changes
+@@ -1,3 +1,28 @@
++-------------------------------------------------------------------
++Wed Nov 11 12:44:55 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.1.0 (3.001)
++   see /usr/share/doc/packages/perl-Data-Dump-Streamer/Changes
++
++  3.001 - 2026-11-10
++
++  Perltidy source to my preferred format. Fixed issues serializing
++  the global stash. Added test to detect if serializing the global
++  stash breaks anything.
++  Fix version assignments so PAUSE can index the distribution.
++
++  3.00 - 2026-11-10
++
++  Rewrite the dumping engine in C/XS, with AI assistance, for improved speed,
++  correctness and compatibility with Perl's refcounted stack. Improve Unicode
++  and regexp handling, and add experimental support for XPerl class objects.
++
++  Require Perl 5.18 or newer and a C compiler. Replace Module::Build with
++  ExtUtils::MakeMaker.
++
++  There is no pure-Perl version. Please don't upgrade if you need pure-Perl
++  support.
++
+ -------------------------------------------------------------------
+ Mon Jun 23 20:47:16 UTC 2025 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Data-Dump-Streamer.spec b/perl-Data-Dump-Streamer.spec
+index 16d32a8..9720d64 100644
+--- a/perl-Data-Dump-Streamer.spec
++++ b/perl-Data-Dump-Streamer.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Data-Dump-Streamer
+ #
+-# Copyright (c) 2025 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Data-Dump-Streamer
+ Name:           perl-Data-Dump-Streamer
+-Version:        2.420.0
++Version:        3.1.0
+ Release:        0
+-# 2.42 -> normalize -> 2.420.0
+-%define cpan_version 2.42
++# 3.001 -> normalize -> 3.1.0
++%define cpan_version 3.001
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Accurately serialize a data structure as Perl code
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -30,11 +30,7 @@ Source1:        cpanspec.yml
+ Source100:      README.md
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
+-BuildRequires:  perl(B::Utils)
+-BuildRequires:  perl(ExtUtils::CBuilder)
+-BuildRequires:  perl(ExtUtils::Depends)
+-BuildRequires:  perl(Module::Build)
+-Requires:       perl(B::Utils)
++BuildRequires:  perl(ExtUtils::MakeMaker) >= 6.64
+ Provides:       perl(Data::Dump::Streamer) = %{version}
+ Provides:       perl(Data::Dump::Streamer::Deparser) = %{version}
+ %undefine       __perllib_provides
+@@ -69,14 +65,15 @@ produce the output, but obeying the depth relationships of the first pass.
+ %autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+-perl Build.PL --installdirs=vendor optimize="%{optflags}"
+-./Build build --flags=%{?_smp_mflags}
++perl Makefile.PL INSTALLDIRS=vendor OPTIMIZE="%{optflags}"
++%make_build
+ 
+ %check
+-./Build test
++make test
+ 
+ %install
+-./Build install --destdir=%{buildroot} --create_packlist=0
++%perl_make_install
++%perl_process_packlist
+ %perl_gen_filelist
+ 
+ %files -f %{name}.files
+diff --git a/Data-Dump-Streamer-2.42.tar.gz b/Data-Dump-Streamer-2.42.tar.gz
+deleted file mode 100644
+index 219daf1..0000000
+--- a/Data-Dump-Streamer-2.42.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:47f6e51fb45ce7be561e01481add0c2e1c0cd85df4b9e212f3923cd3064d1cad
+-size 147463
+diff --git a/Data-Dump-Streamer-3.001.tar.gz b/Data-Dump-Streamer-3.001.tar.gz
+new file mode 100644
+index 0000000..a38a965
+--- /dev/null
++++ b/Data-Dump-Streamer-3.001.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:c5aacd11eb4f09e587b6927a09d0c66799070be0ae3751094c69ff44a7705b86
++size 254254

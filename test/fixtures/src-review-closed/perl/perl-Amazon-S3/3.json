@@ -1,0 +1,81 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1250/perl-Amazon-S3)\n",
+      "created_at": "2026-11-13T14:13:11+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1250.\n",
+      "created_at": "2026-11-13T14:19:48+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-14T12:11:29Z",
+      "message": "Automatic update to Amazon-S3-2.1.4.tar.gz\n",
+      "sha": "2ed8a4dc50fb91cf441380123a8510d4412481e8e81f55a2a44e6eb6c14dc62c"
+    }
+  ],
+  "files": [
+    {
+      "additions": 76,
+      "deletions": 0,
+      "filename": "perl-Amazon-S3.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 1,
+      "deletions": 7,
+      "filename": "perl-Amazon-S3.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Amazon-S3-2.1.2.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Amazon-S3-2.1.4.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 80,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-13T14:08:03+01:00",
+    "default_branch": "main",
+    "deletions": 10,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Amazon-S3",
+    "head_sha": "2ed8a4dc50fb91cf441380123a8510d4412481e8e81f55a2a44e6eb6c14dc62c",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:08:32+01:00",
+    "repo_name": "perl-Amazon-S3",
+    "state": "closed",
+    "title": "Automatic update to Amazon-S3-2.1.3.tar.gz",
+    "updated_at": "2026-11-18T12:08:53+01:00"
+  },
+  "number": 3,
+  "repo": "perl/perl-Amazon-S3",
+  "reviews": [
+    {
+      "author": "okurz",
+      "commit_id": "2ed8a4dc50fb91cf441380123a8510d4412481e8e81f55a2a44e6eb6c14dc62c",
+      "dismissed": false,
+      "state": "APPROVED",
+      "submitted_at": "2026-11-18T12:01:52+01:00"
+    }
+  ]
+}

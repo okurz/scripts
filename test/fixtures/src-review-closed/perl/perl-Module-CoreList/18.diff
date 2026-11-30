@@ -1,0 +1,48 @@
+diff --git a/perl-Module-CoreList.changes b/perl-Module-CoreList.changes
+index e457ad1..2431757 100644
+--- a/perl-Module-CoreList.changes
++++ b/perl-Module-CoreList.changes
+@@ -1,3 +1,12 @@
++-------------------------------------------------------------------
++Thu Nov 19 14:29:28 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 5.20261119
++   see /usr/share/doc/packages/perl-Module-CoreList/Changes
++
++  5.20261119
++    - Updated for v5.45.5
++
+ -------------------------------------------------------------------
+ Thu Oct 22 10:13:30 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Module-CoreList.spec b/perl-Module-CoreList.spec
+index ead1b83..9282c22 100644
+--- a/perl-Module-CoreList.spec
++++ b/perl-Module-CoreList.spec
+@@ -18,7 +18,7 @@
+ 
+ %define cpan_name Module-CoreList
+ Name:           perl-Module-CoreList
+-Version:        5.20261022
++Version:        5.20261119
+ Release:        0
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        What modules shipped with versions of perl
+diff --git a/Module-CoreList-5.20261022.tar.gz b/Module-CoreList-5.20261022.tar.gz
+deleted file mode 100644
+index 5a30b8c..0000000
+--- a/Module-CoreList-5.20261022.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:1f88616743cdda6f18b636d80e9e9b192515647526f2e031f75b2f223b509802
+-size 151762
+diff --git a/Module-CoreList-5.20261119.tar.gz b/Module-CoreList-5.20261119.tar.gz
+new file mode 100644
+index 0000000..e8b212a
+--- /dev/null
++++ b/Module-CoreList-5.20261119.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:779df9a71954d95e21a3d990ecf84d0a2e477d019a5eb431ff3ce089aa963a7b
++size 152616

@@ -1,0 +1,59 @@
+diff --git a/perl-Mail-DKIM.changes b/perl-Mail-DKIM.changes
+index a0f402f..0132cd9 100644
+--- a/perl-Mail-DKIM.changes
++++ b/perl-Mail-DKIM.changes
+@@ -1,3 +1,23 @@
++-------------------------------------------------------------------
++Tue Nov 17 14:25:58 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 1.20261116
++   see /usr/share/doc/packages/perl-Mail-DKIM/Changes
++
++  1.20261116 2026-11-17 Australia/Melbourne
++    * Security: the verifier now rejects (result "invalid") a
++      DKIM-Signature that has no h= tag or an empty one, whose h= tag
++      doesn't include From, or that has no bh= tag, as RFC 6376 requires.
++      The check meant to reject a missing h= tag never fired, so such a
++      signature covered none of the message's header fields, and without
++      bh= not its body either, yet still passed. One such signature, made
++      with a key published under the signer's own d= domain, verified on
++      any message. Signatures made without bh= by pre-standard drafts of
++      DKIM are now rejected too
++      Thanks to Jakub Kozub
++    * Document that the ARC verifier accepts an ARC-Message-Signature with
++      an empty or missing h= tag, as the ARC test suite expects
++
+ -------------------------------------------------------------------
+ Fri Nov  6 11:32:24 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Mail-DKIM.spec b/perl-Mail-DKIM.spec
+index 3cb01fe..885970a 100644
+--- a/perl-Mail-DKIM.spec
++++ b/perl-Mail-DKIM.spec
+@@ -18,7 +18,7 @@
+ 
+ %define cpan_name Mail-DKIM
+ Name:           perl-Mail-DKIM
+-Version:        1.20261105
++Version:        1.20261116
+ Release:        0
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Signs/verifies Internet mail with DKIM/DomainKey signatures
+diff --git a/Mail-DKIM-1.20261105.tar.gz b/Mail-DKIM-1.20261105.tar.gz
+deleted file mode 100644
+index ff65006..0000000
+--- a/Mail-DKIM-1.20261105.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:beae07db0f73bf7449474203bdb82d82929f86e3e056a425678d2d7531088e81
+-size 204860
+diff --git a/Mail-DKIM-1.20261116.tar.gz b/Mail-DKIM-1.20261116.tar.gz
+new file mode 100644
+index 0000000..58428e8
+--- /dev/null
++++ b/Mail-DKIM-1.20261116.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:ee8f96c4c724e4c5a1bfe23bdba1d92b9737f7c8f2511d38e83639f505684bdd
++size 207519

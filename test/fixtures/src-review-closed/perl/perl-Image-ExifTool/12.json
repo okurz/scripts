@@ -1,0 +1,81 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1259/perl-Image-ExifTool)\n",
+      "created_at": "2026-11-18T12:33:30+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1259.\n",
+      "created_at": "2026-11-18T12:39:53+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "jubalh@iodoru.org",
+      "author_name": "Michael Vetter",
+      "created": "2026-11-18T11:30:52Z",
+      "message": "Update to 13.64\n",
+      "sha": "d23f7025a1419fc137669cc9afe2d1869ad35c0bc154243516e570b0436a1713"
+    }
+  ],
+  "files": [
+    {
+      "additions": 98,
+      "deletions": 0,
+      "filename": "perl-Image-ExifTool.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 2,
+      "deletions": 2,
+      "filename": "perl-Image-ExifTool.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Image-ExifTool-13.59.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Image-ExifTool-13.64.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 103,
+    "author": "jubalh",
+    "base_ref": "main",
+    "body": "-------------------------------------------------------------------\nWed Nov 18 11:26:33 UTC 2026 - Michael Vetter <mvetter@suse.com>\n\n- Update to 13.64:\n  * Added a couple of new Nikon LensID's\n  * Decode Orientation from JXL codestream\n  * Decode another Canon tag (github #510)\n  * Decode a couple more tags from 70Mai videos\n  * More tweaks to the new Canon tag names/descriptions\n  * Patched to deal with improperly written Insta360 X6 Meta box and empty ItemList boxes in MP4 videos\n  * Patched \"Corrupted Insta360 trailer\" error when writing Insta360 X6 MP4 videos\n  * Fixed problem reading some M2TS videos (github #420)\n  * Fixed ValueConv warning that may occur when using the -v option while reading R3D images from newer RED models (github #443)\n  * Fixed a couple of minor issues with the new Red tags added in 13.62\n  * Fixed bug where reading back a file contaning IPTCDigest using the -stay_open feature after writing a file with IPTCDigest would result in an erroneous \"Bad Photoshop IRB resource\" warning (github #516)\n  * Fixed bug where new PhotoshopSettings were created in TIFF-format files with an appropriate format code instead of the improper code used by Adobe\n  * Fixed bug where -IPTCDigest=new could generate an incorrect digest when writing new IPTC to TIFF-format files (due to the padding which may be required due to the improper TIFF format used by Adobe for IPTC-NAA)\n\n-------------------------------------------------------------------\nWed Nov 18 11:26:20 UTC 2026 - Michael Vetter <mvetter@suse.com>\n\n- Update to 13.63:\n  * Decode more Pentax tags\n  * Changed name of one of the new Canon tags\n  * Fixed typo in new Mini tag name\n  * Fixed bug introduced in 13.62 when reading GIF extensions\n\n-------------------------------------------------------------------\nWed Nov 18 11:26:06 UTC 2026 - Michael Vetter <mvetter@suse.com>\n\n- Update to 13.62:\n  * Added read/write support for low-overhead mif3 SlimHEIF 'mini' metadata, including support for compressed EXIF and XMP (github #503)\n  * Added ability to delete C2PA metadata from GIF images (github #515)\n  * Decode more Canon tags (github #510, #511, #512)\n  * Decode more Red tags (github #443)\n  * Fixed crash introduced in 13.60 when trying to delete then recreate EXIF in a Xiaomi HEIC file (github #485)\n\n-------------------------------------------------------------------\nWed Nov 18 11:25:48 UTC 2026 - Michael Vetter <mvetter@suse.com>\n\n- Update to 13.61:\n  * Added a new Olympus CameraType (github #502)\n  * Added arg_files/audio2itemlist.args to the distribution (github #497)\n  * Decode some more Canon tags (github #505, #506, #507)\n  * Recognize the SlimHEIF mif3 file type (github #503)\n  * Changed DJI NRSetting tag name to NoiseReduction for consistency\n  * Patched issue where a corrupted FLIF file could cause a hang (github #500)\n  * Patched to avoid backward seek on empty QuickTime atom (github #482)\n  * Patched compatibility issue with Sony Imaging Edge applications when writing ARW files (github #465)\n  * Patched a few places where corrupt metadata could result in excessive memory usage\n  * Fixed performance issue when using -j on a file with large binary tag values (github #496)\n\n-------------------------------------------------------------------\nWed Nov 18 11:25:16 UTC 2026 - Michael Vetter <mvetter@suse.com>\n\n- Update to 13.60:\n  * Added definitions for the new Exif for XMP tags\n  * Added support for the Pentax KF\n  * Added warning for possibly corrupted IFD if the first entry has a bad format\n  * Added a few new FujiFilm AdvancedFilter values (github #454)\n  * Added some new FujiFilm GrainEffectRoughness values (github #455)\n  * Added missing values for EXIF NoiseReduction (github #416)\n  * Added some new Canon and Nikon LensIDs (github #415, #418, #486)\n  * Added support for reading RED XE R3D files (github #443)\n  * Decode some new Canon tags (github #400, #464, #488, #490)\n  * Decode a new tag for the Ricoh GR IV Monochrome, and add a few other values\n  * Decode a few new Garmin FIT tags\n  * Decode a new Nikon NCTG tag\n  * Decode more DJI protobuf tags\n  * Decode timed GPS for more DJI models (github #412, #436, #440)\n  * Decode HEIC stereo image information (github #480)\n  * Decode timed GPS for another dashcam (github #487)\n  * Decode more tags for the Ricoh GR IV Monochrome (github #461)\n  * Decode Olympus WhiteBalanceFineTune (github #462)\n  * Decode ShutterCount for some firmware versions of the Canon EOS RP\n  * Extract APP2 PreviewImage from EXIF data of Xiaomi HEIC files\n  * Improved handling of Canon CameraInfo firmware versions\n  * Relaxed PDF parsing to accept some questionable XREF tables (github #481)\n  * Disambiguate Garmin FIT developer messages which result in the same tag name (github #463)\n  * Update for Nikon Z6iii firmware 2.0\n  * Lowered priority of Composite:ISO for Canon MP4 videos (github #431)\n  * Removed goto statements from Geotag.pm to make JavaScript translation easier\n  * Patched to fix html injection issue in -htmlDump feature (github #444)\n  * Patched to recognized LigoGPS trailer with different marker (github #470)\n  * Patched to avoid hang when using -stay_open and piping arguments from stdin if the pipe is closed (github #458)\n  * Patched to fix conversion of ModelReleaseYear for new Sony ILCE-1M2 firmware\n  * Patched potential deep recursion when reading malformed PGF file\n  * Patched potential crash issue when reading GM PDR metadata\n  * Fixed issue where extraneous non-EXIF APP segments weren't handled properly in the EXIF data of Xiaomi HEIC files (github #485)\n  * Fixed potential \"pointer references previous directory\" error when processing some PNG images (github #453)\n  * Fixed problem where Samsung HEIC motion-photo images weren't recognized as motion photo after editing with ExifTool ('sefd' atom must come last). Re-editing with this version of ExifTool will repair any damaged files\n  * Fixed failed Garmin test on some systems (github #423)\n  * Fixed hang issue when reading truncated Geolocation database (github #495)\n  * API Changes:\n    + Added QuickTimeUndLang option (github #451)",
+    "changed_files": 4,
+    "created_at": "2026-11-18T12:31:59+01:00",
+    "default_branch": "main",
+    "deletions": 5,
+    "draft": false,
+    "head_ref": "main",
+    "head_repo": "jubalh/perl-Image-ExifTool",
+    "head_sha": "d23f7025a1419fc137669cc9afe2d1869ad35c0bc154243516e570b0436a1713",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T13:38:15+01:00",
+    "repo_name": "perl-Image-ExifTool",
+    "state": "closed",
+    "title": "Update to 13.64",
+    "updated_at": "2026-11-18T13:38:36+01:00"
+  },
+  "number": 12,
+  "repo": "perl/perl-Image-ExifTool",
+  "reviews": [
+    {
+      "author": "tinita",
+      "commit_id": "d23f7025a1419fc137669cc9afe2d1869ad35c0bc154243516e570b0436a1713",
+      "dismissed": false,
+      "state": "APPROVED",
+      "submitted_at": "2026-11-18T12:54:25+01:00"
+    }
+  ]
+}

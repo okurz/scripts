@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1227/perl-Mojolicious)\n",
+      "created_at": "2026-11-07T14:49:33+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1227.\n",
+      "created_at": "2026-11-07T14:56:17+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-07T13:48:21Z",
+      "message": "Automatic update to Mojolicious-9.54.tar.gz\n",
+      "sha": "da96fbe45b02e4039f7ac517eb47b7cae317a9f777dccffe863d52c8f2933fc6"
+    }
+  ],
+  "files": [
+    {
+      "additions": 18,
+      "deletions": 0,
+      "filename": "perl-Mojolicious.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Mojolicious.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Mojolicious-9.53.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Mojolicious-9.54.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 24,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-07T14:48:40+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Mojolicious",
+    "head_sha": "da96fbe45b02e4039f7ac517eb47b7cae317a9f777dccffe863d52c8f2933fc6",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-08T12:42:00+01:00",
+    "repo_name": "perl-Mojolicious",
+    "state": "closed",
+    "title": "Automatic update to Mojolicious-9.54.tar.gz",
+    "updated_at": "2026-11-08T12:42:21+01:00"
+  },
+  "number": 8,
+  "repo": "perl/perl-Mojolicious",
+  "reviews": [
+    {
+      "author": "alarrosa",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:09+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:09+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:09+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:10+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:10+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:10+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:10+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:49:10+01:00"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+diff --git a/perl-Convert-ASN1.changes b/perl-Convert-ASN1.changes
+index ae53850..af06b12 100644
+--- a/perl-Convert-ASN1.changes
++++ b/perl-Convert-ASN1.changes
+@@ -1,3 +1,21 @@
++-------------------------------------------------------------------
++Tue Nov 10 13:29:44 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.360.0 (0.36)
++   see /usr/share/doc/packages/perl-Convert-ASN1/ChangeLog
++
++  0.36 -- Mon Nov 09 18:44:55 AST 2026
++  Release 0.35 as production release.  Includes:
++  Bug Fixes
++  Thanks to Oliver Welter (@oliwel)
++    * Fix year interpretation when decoding UTCTime and GeneralizedTime- #83
++    * Use Sigstore to sign release
++  0.35 -- Sun Nov 08 12:05:15 AST 2026
++  Bug Fixes
++  Thanks to Oliver Welter (@oliwel)
++    * Fix year interpretation when decoding UTCTime and GeneralizedTime- #83
++    * Use Sigstore to sign release
++
+ -------------------------------------------------------------------
+ Fri Mar  8 22:02:51 UTC 2024 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Convert-ASN1.spec b/perl-Convert-ASN1.spec
+index b507b0e..bfdcc5e 100644
+--- a/perl-Convert-ASN1.spec
++++ b/perl-Convert-ASN1.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Convert-ASN1
+ #
+-# Copyright (c) 2024 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,9 +18,10 @@
+ 
+ %define cpan_name Convert-ASN1
+ Name:           perl-Convert-ASN1
+-Version:        0.340.0
++Version:        0.360.0
+ Release:        0
+-%define cpan_version 0.34
++# 0.36 -> normalize -> 0.360.0
++%define cpan_version 0.36
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Convert between perl data structures and ASN.1 encoded packets
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -33,9 +34,8 @@ BuildRequires:  perl
+ BuildRequires:  perl-macros
+ BuildRequires:  perl(Math::BigInt) >= 1.997
+ BuildRequires:  perl(Test::More) >= 0.90
+-Provides:       perl(Convert::ASN1) = 0.340.0
+-Provides:       perl(Convert::ASN1::parser) = 0.340.0
+-%undefine       __perllib_provides
++BuildRequires:  perl(Time::Local) >= 1.27
++Requires:       perl(Time::Local) >= 1.27
+ %{perl_requires}
+ 
+ %description
+@@ -43,7 +43,9 @@ Convert::ASN1 encodes and decodes ASN.1 data structures using BER/DER
+ rules.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version} -p0
++%autosetup -n %{cpan_name}-%{cpan_version} -N
++
++%patch -P0 -p0
+ 
+ %build
+ perl Makefile.PL INSTALLDIRS=vendor
+diff --git a/Convert-ASN1-0.34.tar.gz b/Convert-ASN1-0.34.tar.gz
+deleted file mode 100644
+index 0bd0c56..0000000
+--- a/Convert-ASN1-0.34.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:a628d7c9d390568fb76359975fa03f626ce57f10dc17980e8e3587d7713e4ee7
+-size 79762
+diff --git a/Convert-ASN1-0.36.tar.gz b/Convert-ASN1-0.36.tar.gz
+new file mode 100644
+index 0000000..c81da9a
+--- /dev/null
++++ b/Convert-ASN1-0.36.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:50439aedff4b403f24c9373eefd3c25770e33a9190d93a331e7a744f8b4e7cd3
++size 79889

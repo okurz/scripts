@@ -1,0 +1,89 @@
+diff --git a/perl-Scope-Upper.changes b/perl-Scope-Upper.changes
+index 0f1581a..1c1162d 100644
+--- a/perl-Scope-Upper.changes
++++ b/perl-Scope-Upper.changes
+@@ -1,3 +1,21 @@
++-------------------------------------------------------------------
++Mon Nov 16 13:43:16 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.350.0 (0.35)
++   see /usr/share/doc/packages/perl-Scope-Upper/Changes
++
++  0.35    2026-11-16 10:30 UTC
++          + Fix : [RT #154985] : given/when/switch leaves perl in 5.41.3
++                  Following their deprecation and subsequent removal from core,
++                  the support for these features is no longer tested starting
++                  perl 5.37.10 and no longer built starting perl 5.41.3.
++                  Thanks James Keenan for reporting and submitting a fix.
++
++          + Fix : [RT #181699] : t/63-uplevel-ctl.t fails on v5.45.4
++                  An hardcoded line value has been adjust for a recent fix
++                  in core.
++                  Thanks Richard Leach for reporting and submitting a fix.
++
+ -------------------------------------------------------------------
+ Mon Mar 27 03:07:57 UTC 2023 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Scope-Upper.spec b/perl-Scope-Upper.spec
+index 01103a7..0f25f27 100644
+--- a/perl-Scope-Upper.spec
++++ b/perl-Scope-Upper.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Scope-Upper
+ #
+-# Copyright (c) 2023 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,16 +18,20 @@
+ 
+ %define cpan_name Scope-Upper
+ Name:           perl-Scope-Upper
+-Version:        0.34
++Version:        0.350.0
+ Release:        0
++# 0.35 -> normalize -> 0.350.0
++%define cpan_version 0.35
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Act on upper scopes
+ URL:            https://metacpan.org/release/%{cpan_name}
+-Source0:        https://cpan.metacpan.org/authors/id/V/VP/VPIT/%{cpan_name}-%{version}.tar.gz
++Source0:        https://cpan.metacpan.org/authors/id/V/VP/VPIT/%{cpan_name}-%{cpan_version}.tar.gz
+ Source1:        cpanspec.yml
+ Source100:      README.md
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
++Provides:       perl(Scope::Upper) = %{version}
++%undefine       __perllib_provides
+ %{perl_requires}
+ 
+ %description
+@@ -49,7 +53,7 @@ uplevel ;
+   * uniquely identify contexts with uid and validate_uid.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Makefile.PL INSTALLDIRS=vendor OPTIMIZE="%{optflags}"
+diff --git a/Scope-Upper-0.34.tar.gz b/Scope-Upper-0.34.tar.gz
+deleted file mode 100644
+index 8371caf..0000000
+--- a/Scope-Upper-0.34.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:581d8bc510debd0c456a5fc7952cb7138ae667bf38f3a77e96d773dc3196a41e
+-size 98128
+diff --git a/Scope-Upper-0.35.tar.gz b/Scope-Upper-0.35.tar.gz
+new file mode 100644
+index 0000000..ef2233b
+--- /dev/null
++++ b/Scope-Upper-0.35.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:a5cbdc6d853b099fd118f5655e30e3b835861f4c0087ea54f978e71eb1717c31
++size 97416

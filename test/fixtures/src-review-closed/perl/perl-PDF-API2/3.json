@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1270/perl-PDF-API2)\n",
+      "created_at": "2026-11-21T14:32:38+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1270.\n",
+      "created_at": "2026-11-21T14:39:26+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-21T13:30:41Z",
+      "message": "Automatic update to PDF-API2-2.049.tar.gz\n",
+      "sha": "a8d51f79ea754fbb8d1b1eb15cba34bfe54ae0b79e624944f6ed27e2153fa245"
+    }
+  ],
+  "files": [
+    {
+      "additions": 15,
+      "deletions": 0,
+      "filename": "perl-PDF-API2.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 4,
+      "deletions": 4,
+      "filename": "perl-PDF-API2.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "PDF-API2-2.048.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "PDF-API2-2.049.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 22,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-21T14:30:59+01:00",
+    "default_branch": "main",
+    "deletions": 7,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-PDF-API2",
+    "head_sha": "a8d51f79ea754fbb8d1b1eb15cba34bfe54ae0b79e624944f6ed27e2153fa245",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-27T15:19:44+01:00",
+    "repo_name": "perl-PDF-API2",
+    "state": "closed",
+    "title": "Automatic update to PDF-API2-2.049.tar.gz",
+    "updated_at": "2026-11-27T15:20:06+01:00"
+  },
+  "number": 3,
+  "repo": "perl/perl-PDF-API2",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:29+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:29+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:29+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:30+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:30+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:30+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-21T14:31:30+01:00"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1238/perl-JSON-Schema-Modern)\n",
+      "created_at": "2026-11-10T14:36:46+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1238.\n",
+      "created_at": "2026-11-10T14:50:27+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-16T13:41:00Z",
+      "message": "Automatic update to JSON-Schema-Modern-0.654.tar.gz\n",
+      "sha": "71ef29f1507fe3c6c8c7907d15bc3e8a81e98ca34f9a55401ae6d9af6c2b2973"
+    }
+  ],
+  "files": [
+    {
+      "additions": 14,
+      "deletions": 0,
+      "filename": "perl-JSON-Schema-Modern.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-JSON-Schema-Modern.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "JSON-Schema-Modern-0.652.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "JSON-Schema-Modern-0.654.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 20,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-10T14:33:19+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-JSON-Schema-Modern",
+    "head_sha": "71ef29f1507fe3c6c8c7907d15bc3e8a81e98ca34f9a55401ae6d9af6c2b2973",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:08:07+01:00",
+    "repo_name": "perl-JSON-Schema-Modern",
+    "state": "closed",
+    "title": "Automatic update to JSON-Schema-Modern-0.653.tar.gz",
+    "updated_at": "2026-11-18T12:08:28+01:00"
+  },
+  "number": 19,
+  "repo": "perl/perl-JSON-Schema-Modern",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:33:49+01:00"
+    }
+  ]
+}

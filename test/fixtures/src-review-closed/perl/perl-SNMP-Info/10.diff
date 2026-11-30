@@ -1,0 +1,80 @@
+diff --git a/perl-SNMP-Info.changes b/perl-SNMP-Info.changes
+index bb65ab5..e73f5c8 100644
+--- a/perl-SNMP-Info.changes
++++ b/perl-SNMP-Info.changes
+@@ -1,3 +1,23 @@
++-------------------------------------------------------------------
++Sat Nov 28 14:15:06 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.985.5 (3.985005)
++   see /usr/share/doc/packages/perl-SNMP-Info/Changes
++
++  Version 3.985005 (2026-11-28)
++    [ENHANCEMENTS]
++    * #701 ArubaInstant: report each AP as a module with its serial number,
++      model and name, and the cluster serial from its conductor AP (#536)
++    * #702 Maipu: add a class for MyPower switches, with MAC tables on link
++      aggregations, serial, power supply and fan status (#563)
++    * #703 ArubaCX: report MSTP and RPVST spanning trees and edge ports, from a
++      new IEEE802_STP role
++    * #705 Agent skills: say when to run perltidy
++    * #706 ArubaCX: report VSX pairs as multi-chassis domains
++    [BUG FIXES]
++    * #704 ArubaCX: leave ports with no native VLAN out of the port VLAN, where
++      AOS-CX serves PVID 0
++
+ -------------------------------------------------------------------
+ Thu Nov 26 15:17:36 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-SNMP-Info.spec b/perl-SNMP-Info.spec
+index 725709b..f26d243 100644
+--- a/perl-SNMP-Info.spec
++++ b/perl-SNMP-Info.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name SNMP-Info
+ Name:           perl-SNMP-Info
+-Version:        3.985.4
++Version:        3.985.5
+ Release:        0
+-# 3.985004 -> normalize -> 3.985.4
+-%define cpan_version 3.985004
++# 3.985005 -> normalize -> 3.985.5
++%define cpan_version 3.985005
+ License:        BSD-3-Clause
+ Summary:        OO Interface to Network devices and MIBs through SNMP
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -75,6 +75,7 @@ Provides:       perl(SNMP::Info::Entity) = %{version}
+ Provides:       perl(SNMP::Info::EtherLike) = %{version}
+ Provides:       perl(SNMP::Info::FDP) = %{version}
+ Provides:       perl(SNMP::Info::IEEE802_Bridge) = %{version}
++Provides:       perl(SNMP::Info::IEEE802_STP) = %{version}
+ Provides:       perl(SNMP::Info::IEEE802dot11) = %{version}
+ Provides:       perl(SNMP::Info::IEEE802dot3ad) = %{version}
+ Provides:       perl(SNMP::Info::IPv6) = %{version}
+@@ -168,6 +169,7 @@ Provides:       perl(SNMP::Info::Layer3::Juniper) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Lancom) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Lantronix) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Lenovo) = %{version}
++Provides:       perl(SNMP::Info::Layer3::Maipu) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Meraki) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Microsoft) = %{version}
+ Provides:       perl(SNMP::Info::Layer3::Mikrotik) = %{version}
+diff --git a/SNMP-Info-3.985004.tar.gz b/SNMP-Info-3.985004.tar.gz
+deleted file mode 100644
+index bc8c2d8..0000000
+--- a/SNMP-Info-3.985004.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:8a08b9a1f12017157d54b8734c6b0aad304fbf78bb4e62a2fae3f5f462c09ecc
+-size 1144751
+diff --git a/SNMP-Info-3.985005.tar.gz b/SNMP-Info-3.985005.tar.gz
+new file mode 100644
+index 0000000..0827506
+--- /dev/null
++++ b/SNMP-Info-3.985005.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:a86b7ddfec1868832a182e5d31cfaf0cc822749a467f2f457eac74e93a49efe0
++size 1185326

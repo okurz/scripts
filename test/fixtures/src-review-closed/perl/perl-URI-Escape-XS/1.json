@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1243/perl-URI-Escape-XS)\n",
+      "created_at": "2026-11-11T13:52:29+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1243.\n",
+      "created_at": "2026-11-11T13:59:23+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-12T20:42:02+01:00",
+      "message": "Fix changelog entry\n",
+      "sha": "451b4fee0a71502e067899a98f8c168099eabab910e5823a682186fd30701a34"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-11T12:48:12Z",
+      "message": "Automatic update to URI-Escape-XS-0.15.tar.gz\n",
+      "sha": "bad83c5c5c520006f556da179b4006107006534995d549387e372c507abb9150"
+    }
+  ],
+  "files": [
+    {
+      "additions": 22,
+      "deletions": 0,
+      "filename": "perl-URI-Escape-XS.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 11,
+      "deletions": 6,
+      "filename": "perl-URI-Escape-XS.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "URI-Escape-XS-0.14.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "URI-Escape-XS-0.15.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 36,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\n\nHints:\n- [ ] CHECK: Could not generate diff from Changes, using `diff`\n",
+    "changed_files": 4,
+    "created_at": "2026-11-11T13:48:31+01:00",
+    "default_branch": "main",
+    "deletions": 9,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-URI-Escape-XS",
+    "head_sha": "451b4fee0a71502e067899a98f8c168099eabab910e5823a682186fd30701a34",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:09:14+01:00",
+    "repo_name": "perl-URI-Escape-XS",
+    "state": "closed",
+    "title": "Automatic update to URI-Escape-XS-0.15.tar.gz",
+    "updated_at": "2026-11-18T12:09:35+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-URI-Escape-XS",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:00+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:00+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:00+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:01+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:01+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:01+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-11T13:49:01+01:00"
+    }
+  ]
+}

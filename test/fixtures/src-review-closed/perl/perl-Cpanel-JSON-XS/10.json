@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1231/perl-Cpanel-JSON-XS)\n",
+      "created_at": "2026-11-09T14:57:29+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1231.\n",
+      "created_at": "2026-11-09T15:03:59+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-16T13:40:08Z",
+      "message": "Automatic update to Cpanel-JSON-XS-4.82.tar.gz\n",
+      "sha": "8bb525bee4acecd60cca7f21cc909b7311bae88f59b4acbf0cd0168d9e887c2a"
+    }
+  ],
+  "files": [
+    {
+      "additions": 48,
+      "deletions": 0,
+      "filename": "perl-Cpanel-JSON-XS.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Cpanel-JSON-XS.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Cpanel-JSON-XS-4.80.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Cpanel-JSON-XS-4.82.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 62,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Could not generate diff from Changes, using `diff`\r\n- [x] CHECK: Possibly security relevant changes\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-09T14:55:11+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Cpanel-JSON-XS",
+    "head_sha": "fe4fc34835f57611d1ef25996ecd7d345a9abf1ae522a32b49e0db3bffbeec42",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:08:18+01:00",
+    "repo_name": "perl-Cpanel-JSON-XS",
+    "state": "closed",
+    "title": "Automatic update to Cpanel-JSON-XS-4.81.tar.gz",
+    "updated_at": "2026-11-18T12:08:39+01:00"
+  },
+  "number": 10,
+  "repo": "perl/perl-Cpanel-JSON-XS",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:42+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:42+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:42+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:42+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:42+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:43+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-09T14:55:43+01:00"
+    }
+  ]
+}

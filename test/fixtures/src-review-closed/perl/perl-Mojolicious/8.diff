@@ -1,0 +1,62 @@
+diff --git a/perl-Mojolicious.changes b/perl-Mojolicious.changes
+index 9fa1399..bc6924e 100644
+--- a/perl-Mojolicious.changes
++++ b/perl-Mojolicious.changes
+@@ -1,3 +1,21 @@
++-------------------------------------------------------------------
++Sat Nov  7 13:48:21 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 9.540.0 (9.54)
++   see /usr/share/doc/packages/perl-Mojolicious/Changes
++
++  9.54  2025-11-07
++    - Fixed a bug in Mojo::Server::Daemon where destroying the server with active connections did not emit finish events
++      for their transactions.
++    - Fixed a bug in Mojo::UserAgent where incomplete responses were accepted as complete if the connection was closed
++      after the start-line had been received.
++    - Fixed a bug in Mojo::UserAgent where destroying the user agent during a response without Content-Length header did
++      not result in a "Premature connection close" error.
++    - Fixed a bug in Mojo::UserAgent where finish events for prematurely closed connections were emitted before the error
++      had been set.
++    - Fixed a bug in Mojo::Message::Request where a CGI/PSGI environment with a query string or request method of "0" was
++      ignored. (ether)
++
+ -------------------------------------------------------------------
+ Sun Oct 25 09:52:11 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Mojolicious.spec b/perl-Mojolicious.spec
+index 32a44f2..a8d3b1f 100644
+--- a/perl-Mojolicious.spec
++++ b/perl-Mojolicious.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Mojolicious
+ Name:           perl-Mojolicious
+-Version:        9.530.0
++Version:        9.540.0
+ Release:        0
+-# 9.53 -> normalize -> 9.530.0
+-%define cpan_version 9.53
++# 9.54 -> normalize -> 9.540.0
++%define cpan_version 9.54
+ License:        Artistic-2.0
+ Summary:        Real-time web framework
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/Mojolicious-9.53.tar.gz b/Mojolicious-9.53.tar.gz
+deleted file mode 100644
+index ec4febc..0000000
+--- a/Mojolicious-9.53.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:7a1417d6183929e274885c81e109e3a331c059c33ce1824929c1de81d9fe73bf
+-size 981804
+diff --git a/Mojolicious-9.54.tar.gz b/Mojolicious-9.54.tar.gz
+new file mode 100644
+index 0000000..7e25649
+--- /dev/null
++++ b/Mojolicious-9.54.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:8568cdd99a2a7efd568920c504f00a2e5a86f063b7fd1c89552533b5309773bd
++size 982688

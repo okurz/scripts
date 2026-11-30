@@ -1,0 +1,45 @@
+diff --git a/perl-Encode.changes b/perl-Encode.changes
+index 6fdd6ca..f08ae5a 100644
+--- a/perl-Encode.changes
++++ b/perl-Encode.changes
+@@ -1,3 +1,9 @@
++-------------------------------------------------------------------
++Mon Oct 26 11:08:04 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.25
++   see /usr/share/doc/packages/perl-Encode/Changes
++
+ -------------------------------------------------------------------
+ Thu Apr 30 07:40:31 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Encode.spec b/perl-Encode.spec
+index a813837..3c5e96b 100644
+--- a/perl-Encode.spec
++++ b/perl-Encode.spec
+@@ -18,7 +18,7 @@
+ 
+ %define cpan_name Encode
+ Name:           perl-Encode
+-Version:        3.24
++Version:        3.25
+ Release:        0
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Character encodings in Perl
+diff --git a/Encode-3.24.tar.gz b/Encode-3.24.tar.gz
+deleted file mode 100644
+index 4f4c8ba..0000000
+--- a/Encode-3.24.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:e4ff0be00ef14c42754c9db2fee41a053e9d4613db6405e98cd0e0e5be740362
+-size 2090165
+diff --git a/Encode-3.25.tar.gz b/Encode-3.25.tar.gz
+new file mode 100644
+index 0000000..260fa8c
+--- /dev/null
++++ b/Encode-3.25.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:28a83ef0e6a9740326e9a3e4cc523b1f1129d7692e580a2005a6117c646dfca7
++size 2064526

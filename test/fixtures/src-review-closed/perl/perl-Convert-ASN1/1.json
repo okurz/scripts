@@ -1,0 +1,137 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1234/perl-Convert-ASN1)\n",
+      "created_at": "2026-11-10T14:37:01+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1234.\n",
+      "created_at": "2026-11-10T14:43:46+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-10T13:29:45Z",
+      "message": "Automatic update to Convert-ASN1-0.36.tar.gz\n",
+      "sha": "18e2255e32f9ba5b6f84959c5accda1d869c2894e942c0e5812c1fa3f832d3ce"
+    }
+  ],
+  "files": [
+    {
+      "additions": 18,
+      "deletions": 0,
+      "filename": "perl-Convert-ASN1.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 9,
+      "deletions": 7,
+      "filename": "perl-Convert-ASN1.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Convert-ASN1-0.34.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Convert-ASN1-0.36.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 61,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-10T14:30:00+01:00",
+    "default_branch": "main",
+    "deletions": 10,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Convert-ASN1",
+    "head_sha": "109d6d6368ae1430e8fd646c1f687d084b0a1c836739482a6e46e147990e562d",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:08:47+01:00",
+    "repo_name": "perl-Convert-ASN1",
+    "state": "closed",
+    "title": "Automatic update to Convert-ASN1-0.36.tar.gz",
+    "updated_at": "2026-11-18T12:09:08+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-Convert-ASN1",
+  "reviews": [
+    {
+      "author": "anicka",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:30+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:30+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:30+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:30+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:31+01:00"
+    },
+    {
+      "author": "pgajdos",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:31+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:31+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:31+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:30:31+01:00"
+    }
+  ]
+}

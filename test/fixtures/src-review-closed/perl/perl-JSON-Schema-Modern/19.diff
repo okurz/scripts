@@ -1,0 +1,58 @@
+diff --git a/perl-JSON-Schema-Modern.changes b/perl-JSON-Schema-Modern.changes
+index 33142bf..97094c4 100644
+--- a/perl-JSON-Schema-Modern.changes
++++ b/perl-JSON-Schema-Modern.changes
+@@ -1,3 +1,17 @@
++-------------------------------------------------------------------
++Mon Nov 16 13:40:59 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.654.0 (0.654)
++   see /usr/share/doc/packages/perl-JSON-Schema-Modern/Changes
++
++  0.654     2026-11-15 21:58:49Z
++            - add --version option to "json-schema-eval" script
++            - bump (optional) dependency on Net::IDN::Encode for various fixes
++
++  0.653     2026-11-09 22:49:09Z
++            - skip more obscure edge cases for formats in acceptance tests added
++              in TJSA 1.041.
++
+ -------------------------------------------------------------------
+ Sat Oct 24 09:35:40 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-JSON-Schema-Modern.spec b/perl-JSON-Schema-Modern.spec
+index 7efa6ab..212998d 100644
+--- a/perl-JSON-Schema-Modern.spec
++++ b/perl-JSON-Schema-Modern.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name JSON-Schema-Modern
+ Name:           perl-JSON-Schema-Modern
+-Version:        0.652.0
++Version:        0.654.0
+ Release:        0
+-# 0.652 -> normalize -> 0.652.0
+-%define cpan_version 0.652
++# 0.654 -> normalize -> 0.654.0
++%define cpan_version 0.654
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Validate data against a schema using a JSON Schema
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/JSON-Schema-Modern-0.652.tar.gz b/JSON-Schema-Modern-0.652.tar.gz
+deleted file mode 100644
+index bd73756..0000000
+--- a/JSON-Schema-Modern-0.652.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:47bddc9e850bd61942d1abd4df2917b5c7df8fda1b8ec8cbe159c7dff1430f1c
+-size 263291
+diff --git a/JSON-Schema-Modern-0.654.tar.gz b/JSON-Schema-Modern-0.654.tar.gz
+new file mode 100644
+index 0000000..747c933
+--- /dev/null
++++ b/JSON-Schema-Modern-0.654.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:e33d08ecfdb24062fa6d7472c1f273ebe761117b01ccf71d7268018f013e31e9
++size 264272

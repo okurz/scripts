@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1244/perl-Cookie-Baker)\n",
+      "created_at": "2026-11-12T14:52:22+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1244.\n",
+      "created_at": "2026-11-12T14:59:04+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-12T13:46:36Z",
+      "message": "Automatic update to Cookie-Baker-0.14.tar.gz\n",
+      "sha": "6fafe95170ef279fb6ef415f2d8a9084feede2ef5bb9068eb142480ec7cb08c1"
+    }
+  ],
+  "files": [
+    {
+      "additions": 11,
+      "deletions": 0,
+      "filename": "perl-Cookie-Baker.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 6,
+      "deletions": 5,
+      "filename": "perl-Cookie-Baker.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Cookie-Baker-0.12.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Cookie-Baker-0.14.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 20,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-12T14:46:54+01:00",
+    "default_branch": "main",
+    "deletions": 8,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Cookie-Baker",
+    "head_sha": "6fafe95170ef279fb6ef415f2d8a9084feede2ef5bb9068eb142480ec7cb08c1",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:07:52+01:00",
+    "repo_name": "perl-Cookie-Baker",
+    "state": "closed",
+    "title": "Automatic update to Cookie-Baker-0.14.tar.gz",
+    "updated_at": "2026-11-18T12:08:14+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-Cookie-Baker",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:25+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:25+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:25+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:26+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:26+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:26+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:47:26+01:00"
+    }
+  ]
+}

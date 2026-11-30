@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1284/perl-CLI-Simple)\n",
+      "created_at": "2026-11-27T16:09:54+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1284.\n",
+      "created_at": "2026-11-27T17:14:24+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-27T15:07:17Z",
+      "message": "Automatic update to CLI-Simple-2.7.0.tar.gz\n",
+      "sha": "39208c887c59e2b67ad120bd365dcfb03bfdde6253795ce7ee58cd97e4f81fcb"
+    }
+  ],
+  "files": [
+    {
+      "additions": 108,
+      "deletions": 0,
+      "filename": "perl-CLI-Simple.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 8,
+      "deletions": 1,
+      "filename": "perl-CLI-Simple.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "CLI-Simple-2.4.0.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "CLI-Simple-2.7.0.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 119,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-27T16:07:41+01:00",
+    "default_branch": "main",
+    "deletions": 4,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-CLI-Simple",
+    "head_sha": "39208c887c59e2b67ad120bd365dcfb03bfdde6253795ce7ee58cd97e4f81fcb",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-29T14:28:09+01:00",
+    "repo_name": "perl-CLI-Simple",
+    "state": "closed",
+    "title": "Automatic update to CLI-Simple-2.7.0.tar.gz",
+    "updated_at": "2026-11-29T14:28:30+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-CLI-Simple",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-27T16:08:11+01:00"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+diff --git a/perl-Furl.changes b/perl-Furl.changes
+index faae428..c40e322 100644
+--- a/perl-Furl.changes
++++ b/perl-Furl.changes
+@@ -1,3 +1,18 @@
++-------------------------------------------------------------------
++Tue Nov 10 13:31:22 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 3.160.0 (3.16)
++   see /usr/share/doc/packages/perl-Furl/Changes
++
++  3.16 2026-11-06T10:22:58Z
++      - [SECURITY] Fix memory exhaustion via unbounded decompression of gzip/deflate
++        responses, a.k.a. "zip bomb" (CVE-2026-65059) (#139, robrwo++)
++      - Add max_decompressed_size option to limit the size of a decoded response body.
++        By default the limit is 100 MiB for responses held in memory, and there is no
++        limit for responses streamed with write_file/write_code. Going over the
++        limit makes the request return an internal 500 response (with
++        X-Internal-Response) (#140)
++
+ -------------------------------------------------------------------
+ Mon Oct  6 17:21:00 UTC 2025 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Furl.spec b/perl-Furl.spec
+index 5524c55..d22005b 100644
+--- a/perl-Furl.spec
++++ b/perl-Furl.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Furl
+ #
+-# Copyright (c) 2025 SUSE LLC and contributors
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,14 +18,14 @@
+ 
+ %define cpan_name Furl
+ Name:           perl-Furl
+-Version:        3.150.0
++Version:        3.160.0
+ Release:        0
+-# 3.15 -> normalize -> 3.150.0
+-%define cpan_version 3.15
++# 3.16 -> normalize -> 3.160.0
++%define cpan_version 3.16
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Lightning-fast URL fetcher
+ URL:            https://metacpan.org/release/%{cpan_name}
+-Source0:        https://cpan.metacpan.org/authors/id/S/SY/SYOHEX/%{cpan_name}-%{cpan_version}.tar.gz
++Source0:        https://cpan.metacpan.org/authors/id/T/TO/TOKUHIROM/%{cpan_name}-%{cpan_version}.tar.gz
+ Source1:        cpanspec.yml
+ Source100:      README.md
+ Patch0:         0001-Remove-use-of-Mozilla-CA.patch
+diff --git a/Furl-3.15.tar.gz b/Furl-3.15.tar.gz
+deleted file mode 100644
+index 122b871..0000000
+--- a/Furl-3.15.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:dc77c95559336b36bb8238dfc10d40dd811fc63c306f333b83f0179b0388ae31
+-size 69529
+diff --git a/Furl-3.16.tar.gz b/Furl-3.16.tar.gz
+new file mode 100644
+index 0000000..4f4b55a
+--- /dev/null
++++ b/Furl-3.16.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:13234ffeae92e8ba9f80306cca8ac520aada5ef116e48679854bf2563110da17
++size 72272

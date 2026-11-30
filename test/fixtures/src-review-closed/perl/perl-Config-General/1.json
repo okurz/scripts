@@ -1,0 +1,147 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1257/perl-Config-General)\n",
+      "created_at": "2026-11-17T15:30:32+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1257.\n",
+      "created_at": "2026-11-17T15:51:18+01:00"
+    },
+    {
+      "author": "tinita",
+      "body": "> Hints:\n> - [ ] CHECK: Could not generate diff from Changelog, using `diff`\n> \n\nOlder entries were rewritten, but also the changelog entry for 2.68 is completely missing. The diff https://metacpan.org/release/TLINDEN/Config-General-2.68/diff/TLINDEN/Config-General-2.67 suggests a security relevant change.\n\nCreated an issue: https://codeberg.org/scip/Config-General/issues/11",
+      "created_at": "2026-11-17T16:09:13+01:00"
+    },
+    {
+      "author": "tinita",
+      "body": "Fixed upstream. CVEs not yet in bugzilla",
+      "created_at": "2026-11-18T16:19:00+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-18T16:17:44+01:00",
+      "message": "Fix changelog entry\n",
+      "sha": "d64b48745092fde485bac092fdd4ca33981ca14b46d195421831c1b16b6673f2"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-18T13:58:39Z",
+      "message": "Automatic update to Config-General-2.69.tar.gz\n",
+      "sha": "05ea25f55c234d10f1e539e786be36b88a74152b7be01148bcd690b392c507c6"
+    }
+  ],
+  "files": [
+    {
+      "additions": 12,
+      "deletions": 0,
+      "filename": "perl-Config-General.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 7,
+      "deletions": 5,
+      "filename": "perl-Config-General.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Config-General-2.67.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Config-General-2.69.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 22,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Could not generate diff from Changelog, using `diff`\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-17T15:25:02+01:00",
+    "default_branch": "main",
+    "deletions": 8,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Config-General",
+    "head_sha": "d64b48745092fde485bac092fdd4ca33981ca14b46d195421831c1b16b6673f2",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T16:19:05+01:00",
+    "repo_name": "perl-Config-General",
+    "state": "closed",
+    "title": "Automatic update to Config-General-2.68.tar.gz",
+    "updated_at": "2026-11-18T16:19:16+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-Config-General",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "darix",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:32+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-17T15:25:33+01:00"
+    }
+  ]
+}

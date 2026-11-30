@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1223/perl-Set-Object)\n",
+      "created_at": "2026-11-06T23:10:25+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1223.\n",
+      "created_at": "2026-11-06T23:17:34+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-06T22:07:59Z",
+      "message": "Automatic update to Set-Object-1.43.tar.gz\n",
+      "sha": "a211cd914d3aff0bb2204e5a0b2abba7af9b8db3301b11b22480b993d2b2af49"
+    }
+  ],
+  "files": [
+    {
+      "additions": 11,
+      "deletions": 0,
+      "filename": "perl-Set-Object.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 7,
+      "deletions": 5,
+      "filename": "perl-Set-Object.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Set-Object-1.42.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Set-Object-1.43.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 21,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-06T23:08:14+01:00",
+    "default_branch": "main",
+    "deletions": 8,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Set-Object",
+    "head_sha": "a211cd914d3aff0bb2204e5a0b2abba7af9b8db3301b11b22480b993d2b2af49",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-07T14:35:16+01:00",
+    "repo_name": "perl-Set-Object",
+    "state": "closed",
+    "title": "Automatic update to Set-Object-1.43.tar.gz",
+    "updated_at": "2026-11-07T14:35:37+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-Set-Object",
+  "reviews": [
+    {
+      "author": "anicka",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:43+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:43+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:43+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:43+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:43+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:44+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:44+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-06T23:08:44+01:00"
+    }
+  ]
+}

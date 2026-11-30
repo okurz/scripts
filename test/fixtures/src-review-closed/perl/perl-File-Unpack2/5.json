@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1264/perl-File-Unpack2)\n",
+      "created_at": "2026-11-19T15:30:40+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1264.\n",
+      "created_at": "2026-11-19T17:25:24+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-19T14:27:48Z",
+      "message": "Automatic update to File-Unpack2-2.04.tar.gz\n",
+      "sha": "564cf99d39caa7851b4d737e4b27f205dc4f22a9494e0b0273a39de6fc0f38e7"
+    }
+  ],
+  "files": [
+    {
+      "additions": 11,
+      "deletions": 0,
+      "filename": "perl-File-Unpack2.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-File-Unpack2.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "File-Unpack2-2.03.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "File-Unpack2-2.04.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 17,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-19T15:28:04+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-File-Unpack2",
+    "head_sha": "564cf99d39caa7851b4d737e4b27f205dc4f22a9494e0b0273a39de6fc0f38e7",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-21T20:25:43+01:00",
+    "repo_name": "perl-File-Unpack2",
+    "state": "closed",
+    "title": "Automatic update to File-Unpack2-2.04.tar.gz",
+    "updated_at": "2026-11-21T20:26:04+01:00"
+  },
+  "number": 5,
+  "repo": "perl/perl-File-Unpack2",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:33+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:28:34+01:00"
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1205/perl-Config-IniFiles)\n",
+      "created_at": "2026-11-05T16:20:51+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1205.\n",
+      "created_at": "2026-11-05T16:27:36+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-05T15:13:38Z",
+      "message": "Automatic update to Config-IniFiles-3.003000.tar.gz\n",
+      "sha": "b4d34e7ac118f42e6085d465b141cf73f3af13887340cbd0bf6aac7b625c7221"
+    }
+  ],
+  "files": [
+    {
+      "additions": 1078,
+      "deletions": 0,
+      "filename": "perl-Config-IniFiles.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 1,
+      "deletions": 1,
+      "filename": "perl-Config-IniFiles.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Config-IniFiles-3.002000.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Config-IniFiles-3.003000.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 15,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\n\nHints:\nCHECK: Could not generate diff from Changes, using `diff`\nCHECK: Possibly security relevant changes\n",
+    "changed_files": 4,
+    "created_at": "2026-11-05T16:13:53+01:00",
+    "default_branch": "main",
+    "deletions": 4,
+    "draft": true,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Config-IniFiles",
+    "head_sha": "fa442423b9997a9af4decc8cae693f2902b59f0e29b10a9a11b2dea58f2e1f61",
+    "mergeable": false,
+    "merged": false,
+    "merged_at": null,
+    "repo_name": "perl-Config-IniFiles",
+    "state": "closed",
+    "title": "WIP: Automatic update to Config-IniFiles-3.003000.tar.gz",
+    "updated_at": "2026-11-05T19:03:44+01:00"
+  },
+  "number": 4,
+  "repo": "perl/perl-Config-IniFiles",
+  "reviews": [
+    {
+      "author": "anicka",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:25+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:25+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:25+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    },
+    {
+      "author": "pgajdos",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-05T16:14:26+01:00"
+    }
+  ]
+}

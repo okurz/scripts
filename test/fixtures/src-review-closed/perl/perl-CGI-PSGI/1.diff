@@ -1,0 +1,135 @@
+diff --git a/perl-CGI-PSGI.changes b/perl-CGI-PSGI.changes
+index c034c87..a77e708 100644
+--- a/perl-CGI-PSGI.changes
++++ b/perl-CGI-PSGI.changes
+@@ -1,3 +1,40 @@
++-------------------------------------------------------------------
++Fri Nov 27 15:06:23 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.170.0 (0.17)
++   see /usr/share/doc/packages/perl-CGI-PSGI/Changes
++
++  0.17  2026-11-27 23:38:46 JST
++          - Keep reading psgi.input until the requested length, EOF or an
++            error: a server returning short reads truncated urlencoded and
++            XML bodies, and broke multipart ones (reported by shigeta)
++          - psgi_header accepts positional extra headers given as a ready-made
++            "Name: value" line, which CGI.pm 5.02 header() sends as is, instead
++            of dropping them. A newline in one dies (reported by shigeta)
++
++  0.16  2026-11-23 23:22:20 JST
++          - Fix the env wrappers: referer (was misspelled referrer) and
++            env_query_string now read the PSGI env, and methods the installed
++            CGI.pm lacks are skipped
++          - Never read the process's @ARGV as request parameters
++            (CVE-2026-120637 on CGI.pm < 5.02, and envs with no REQUEST_METHOD)
++          - Mark read_from_stdin as deprecated
++          - Port the CGI.pm 5.02 header()/redirect() security fixes to
++            psgi_header and psgi_redirect:
++            - header and redirect values are no longer HTML unescaped, which
++              allowed header injection via &#13;&#10; (CVE-2026-120639) and
++              open redirects via e.g. /&#47evil.example/ (CVE-2026-120638)
++            - quotes and backslashes in the -attachment filename are escaped
++              (CVE-2026-120647)
++            - an empty extra header value no longer comes out as a lone "
++          - Catch up with CGI.pm 4.x header() changes: each cookie and P3P
++            value in an array reference, and header names, are checked for
++            newlines, and -set-cookie is accepted as a cookie alias
++          - Document CGI.pm 5.02's request limits and other changes as they
++            apply to PSGI apps
++          - Require CGI 4.04
++          - Convert the distribution to Dist::Milla
++
+ -------------------------------------------------------------------
+ Thu Mar  7 23:15:11 UTC 2024 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-CGI-PSGI.spec b/perl-CGI-PSGI.spec
+index 6363cab..414acd8 100644
+--- a/perl-CGI-PSGI.spec
++++ b/perl-CGI-PSGI.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-CGI-PSGI
+ #
+-# Copyright (c) 2024 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name CGI-PSGI
+ Name:           perl-CGI-PSGI
+-Version:        0.150.0
++Version:        0.170.0
+ Release:        0
+-# 0.15 -> normalize -> 0.150.0
+-%define cpan_version 0.15
++# 0.17 -> normalize -> 0.170.0
++%define cpan_version 0.17
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Adapt CGI.pm to the PSGI protocol
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -30,10 +30,11 @@ Source100:      README.md
+ BuildArch:      noarch
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
+-BuildRequires:  perl(CGI) >= 3.33
+-BuildRequires:  perl(ExtUtils::MakeMaker) >= 6.42
++BuildRequires:  perl(CGI) >= 4.40
++BuildRequires:  perl(Module::Build)
++BuildRequires:  perl(Module::Build::Tiny) >= 0.34
+ BuildRequires:  perl(Test::More) >= 0.88
+-Requires:       perl(CGI) >= 3.33
++Requires:       perl(CGI) >= 4.40
+ Provides:       perl(CGI::PSGI) = %{version}
+ %undefine       __perllib_provides
+ %{perl_requires}
+@@ -57,23 +58,23 @@ create a new CGI object. (This is similar to how CGI::Fast object is
+ initialized in a FastCGI environment.)
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ find . -type f ! -path "*/t/*" ! -name "*.pl" ! -path "*/bin/*" ! -path "*/script/*" ! -path "*/scripts/*" ! -name "configure" -print0 | xargs -0 chmod 644
+ 
+ %build
+-PERL_USE_UNSAFE_INC=1 perl Makefile.PL INSTALLDIRS=vendor
+-%make_build
++perl Build.PL --installdirs=vendor
++./Build build --flags=%{?_smp_mflags}
+ 
+ %check
+-make test
++./Build test
+ 
+ %install
+-%perl_make_install
+-%perl_process_packlist
++./Build install --destdir=%{buildroot} --create_packlist=0
+ %perl_gen_filelist
+ 
+ %files -f %{name}.files
+ %doc Changes README
++%license LICENSE
+ 
+ %changelog
+diff --git a/CGI-PSGI-0.15.tar.gz b/CGI-PSGI-0.15.tar.gz
+deleted file mode 100644
+index 2400f69..0000000
+--- a/CGI-PSGI-0.15.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:c50dcb10bf8486a9843baed032ad89d879ff2f41c993342dead62f947a598d91
+-size 27933
+diff --git a/CGI-PSGI-0.17.tar.gz b/CGI-PSGI-0.17.tar.gz
+new file mode 100644
+index 0000000..c56d706
+--- /dev/null
++++ b/CGI-PSGI-0.17.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:886bb2873fc3cdfbbd13487cfd5f52ba3b64be15b99a3fb3df3e7934082431c3
++size 25798

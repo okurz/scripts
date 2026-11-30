@@ -1,0 +1,79 @@
+diff --git a/perl-JSON-XS.changes b/perl-JSON-XS.changes
+index 1700809..306e408 100644
+--- a/perl-JSON-XS.changes
++++ b/perl-JSON-XS.changes
+@@ -1,3 +1,29 @@
++-------------------------------------------------------------------
++Fri Nov 13 13:09:47 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 4.50.0 (4.05)
++   see /usr/share/doc/packages/perl-JSON-XS/Changes
++
++  4.05 Fri 13 Nov 2026 05:21:06 CET
++       - the incremental parser would not properly reset parsing offset
++         after removing a top-level number json number, causing memory
++         corruption. this is potentially a very serious vulnerability.
++         (reported by Albert Gierlach).
++       - the ignore initial whitespace optimisation in the incremental
++         parser could result in the parser reading beyond the end of string,
++         potentially leading to parsing errors or skipping json texts.
++        - FREEZE method calls could move the stack and cause a use-after-free.
++          requires allow_tags and a suitable FREEZE method to be exploited
++          (reported by Albert Gierlach).
++        - json_sv_grow would not allocate space for the trailing 0 byte.
++          possibly exploitable. (reported by Albert Gierlach).
++       - the incremental parser did not properly detect embedded NUL
++         characters as an error (reported by Peter Juhasz and his LLM).
++       - string and object decoding failures could leak a partially
++         constructed perl scalar (reported by Peter Juhasz).
++       - tag decoding ("(tag)value") ignored the recursion limit,
++         potentially causing stack overflow (reported by Peter Juhasz).
++
+ -------------------------------------------------------------------
+ Mon Sep  8 16:53:42 UTC 2025 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-JSON-XS.spec b/perl-JSON-XS.spec
+index 1b243be..08122fe 100644
+--- a/perl-JSON-XS.spec
++++ b/perl-JSON-XS.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-JSON-XS
+ #
+-# Copyright (c) 2025 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name JSON-XS
+ Name:           perl-JSON-XS
+-Version:        4.40.0
++Version:        4.50.0
+ Release:        0
+-# 4.04 -> normalize -> 4.40.0
+-%define cpan_version 4.04
++# 4.05 -> normalize -> 4.50.0
++%define cpan_version 4.05
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        JSON serialising/deserialising, done correctly and fast
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/JSON-XS-4.04.tar.gz b/JSON-XS-4.04.tar.gz
+deleted file mode 100644
+index 74f6f8d..0000000
+--- a/JSON-XS-4.04.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:8eff1e9f304c5625b59ab7b42258415f6d3e3681c1ddab6b725518a018a7f5e0
+-size 87082
+diff --git a/JSON-XS-4.05.tar.gz b/JSON-XS-4.05.tar.gz
+new file mode 100644
+index 0000000..19c66b0
+--- /dev/null
++++ b/JSON-XS-4.05.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:87f08065667a175e8c484d89c51366c08c686609017a68d186fbcbe833f1f958
++size 87733

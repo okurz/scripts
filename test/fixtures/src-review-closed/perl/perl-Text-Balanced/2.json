@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1273/perl-Text-Balanced)\n",
+      "created_at": "2026-11-22T14:25:44+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1273.\n",
+      "created_at": "2026-11-22T14:39:09+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-22T13:23:36Z",
+      "message": "Automatic update to Text-Balanced-2.08.tar.gz\n",
+      "sha": "bacfe8d4c1d1b665aa5456c94758eca798646a12a7b57595aa0d7170288b0f7f"
+    }
+  ],
+  "files": [
+    {
+      "additions": 19,
+      "deletions": 0,
+      "filename": "perl-Text-Balanced.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 2,
+      "deletions": 2,
+      "filename": "perl-Text-Balanced.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Text-Balanced-2.07.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Text-Balanced-2.08.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 24,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-22T14:23:52+01:00",
+    "default_branch": "main",
+    "deletions": 5,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Text-Balanced",
+    "head_sha": "bacfe8d4c1d1b665aa5456c94758eca798646a12a7b57595aa0d7170288b0f7f",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-22T16:03:14+01:00",
+    "repo_name": "perl-Text-Balanced",
+    "state": "closed",
+    "title": "Automatic update to Text-Balanced-2.08.tar.gz",
+    "updated_at": "2026-11-22T16:03:35+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-Text-Balanced",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-22T14:24:22+01:00"
+    }
+  ]
+}

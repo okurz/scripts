@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1251/perl-JSON-XS)\n",
+      "created_at": "2026-11-13T14:13:04+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1251.\n",
+      "created_at": "2026-11-13T14:19:45+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-17T22:14:37+01:00",
+      "message": "Fix changelog entry\n",
+      "sha": "bac41e3d3335c2973f71ad7409d28cb6c2a13178dadb38a526331fed78658801"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-13T13:09:47Z",
+      "message": "Automatic update to JSON-XS-4.05.tar.gz\n",
+      "sha": "d3a6162a09076ac4e3a4f3a4365a5fd9bfb5e99fb4698791a8926b090628e458"
+    }
+  ],
+  "files": [
+    {
+      "additions": 26,
+      "deletions": 0,
+      "filename": "perl-JSON-XS.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 4,
+      "deletions": 4,
+      "filename": "perl-JSON-XS.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "JSON-XS-4.04.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "JSON-XS-4.05.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 101,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Could not detect license\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-13T14:10:12+01:00",
+    "default_branch": "main",
+    "deletions": 7,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-JSON-XS",
+    "head_sha": "1b607cd551129fe44528a2fa08c0e33baaad05d3408cc79650f7f0ba72c1bcbf",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-17T22:17:05+01:00",
+    "repo_name": "perl-JSON-XS",
+    "state": "closed",
+    "title": "Automatic update to JSON-XS-4.05.tar.gz",
+    "updated_at": "2026-11-17T22:17:25+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-JSON-XS",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:41+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:42+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:42+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:42+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:42+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-13T14:10:42+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "d3a6162a09076ac4e3a4f3a4365a5fd9bfb5e99fb4698791a8926b090628e458",
+      "dismissed": false,
+      "state": "COMMENT",
+      "submitted_at": "2026-11-14T15:44:52+01:00"
+    }
+  ]
+}

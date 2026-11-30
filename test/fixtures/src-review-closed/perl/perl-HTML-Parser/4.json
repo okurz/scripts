@@ -1,0 +1,144 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1265/perl-HTML-Parser)\n",
+      "created_at": "2026-11-19T15:30:37+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1265.\n",
+      "created_at": "2026-11-19T17:25:21+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-19T14:28:38Z",
+      "message": "Automatic update to HTML-Parser-3.87.tar.gz\n",
+      "sha": "1f0381a160a3d6b226390682222350bd2884cc262336bec5addd28b4f4dd5058"
+    }
+  ],
+  "files": [
+    {
+      "additions": 10,
+      "deletions": 0,
+      "filename": "perl-HTML-Parser.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-HTML-Parser.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "HTML-Parser-3.86.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "HTML-Parser-3.87.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 16,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-19T15:28:53+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-HTML-Parser",
+    "head_sha": "1f0381a160a3d6b226390682222350bd2884cc262336bec5addd28b4f4dd5058",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-21T20:25:52+01:00",
+    "repo_name": "perl-HTML-Parser",
+    "state": "closed",
+    "title": "Automatic update to HTML-Parser-3.87.tar.gz",
+    "updated_at": "2026-11-21T20:26:13+01:00"
+  },
+  "number": 4,
+  "repo": "perl/perl-HTML-Parser",
+  "reviews": [
+    {
+      "author": "anicka",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "niner9",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "pgajdos",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:23+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:24+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:24+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-19T15:29:24+01:00"
+    }
+  ]
+}

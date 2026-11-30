@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1235/perl-Devel-Cover-Report-Coveralls)\n",
+      "created_at": "2026-11-10T14:36:56+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1235.\n",
+      "created_at": "2026-11-10T14:50:32+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-10T13:30:34Z",
+      "message": "Automatic update to Devel-Cover-Report-Coveralls-1.1.0.tar.gz\n",
+      "sha": "3a69991e363f67a7a69bd11d2d0c06803c71b154d8f893a5e4db608a37db6d1c"
+    }
+  ],
+  "files": [
+    {
+      "additions": 20,
+      "deletions": 0,
+      "filename": "perl-Devel-Cover-Report-Coveralls.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 22,
+      "deletions": 4,
+      "filename": "perl-Devel-Cover-Report-Coveralls.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Devel-Cover-Report-Coveralls-1.0.0.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Devel-Cover-Report-Coveralls-1.1.0.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 45,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-10T14:30:49+01:00",
+    "default_branch": "main",
+    "deletions": 7,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Devel-Cover-Report-Coveralls",
+    "head_sha": "3a69991e363f67a7a69bd11d2d0c06803c71b154d8f893a5e4db608a37db6d1c",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:09:31+01:00",
+    "repo_name": "perl-Devel-Cover-Report-Coveralls",
+    "state": "closed",
+    "title": "Automatic update to Devel-Cover-Report-Coveralls-1.1.0.tar.gz",
+    "updated_at": "2026-11-18T12:09:52+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-Devel-Cover-Report-Coveralls",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:18+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:31:19+01:00"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+diff --git a/perl-Error.changes b/perl-Error.changes
+index 47d685e..2e062c8 100644
+--- a/perl-Error.changes
++++ b/perl-Error.changes
+@@ -1,3 +1,14 @@
++-------------------------------------------------------------------
++Sat Nov  7 22:09:44 UTC 2026 - Tina Müller <tina.mueller@suse.com>
++
++- updated to 0.170.310 (0.17031)
++   see /usr/share/doc/packages/perl-Error/Changes
++
++  0.17031         2026-10-27
++      - t/08warndie.t - update to handle blead's updated line number tracking by richardleach
++          - https://github.com/shlomif/perl-error.pm/pull/6
++          - Thanks @richardleach .
++
+ -------------------------------------------------------------------
+ Wed Feb 19 12:39:42 UTC 2025 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Error.spec b/perl-Error.spec
+index 4763a75..63a1da9 100644
+--- a/perl-Error.spec
++++ b/perl-Error.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Error
+ #
+-# Copyright (c) 2025 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Error
+ Name:           perl-Error
+-Version:        0.170.300
++Version:        0.170.310
+ Release:        0
+-# 0.17030 -> normalize -> 0.170.300
+-%define cpan_version 0.17030
++# 0.17031 -> normalize -> 0.170.310
++%define cpan_version 0.17031
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Error/exception handling in an OO-ish way
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -31,7 +31,7 @@ Source100:      README.md
+ BuildArch:      noarch
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
+-BuildRequires:  perl(Module::Build) >= 0.28
++BuildRequires:  perl(Module::Build) >= 0.280
+ BuildRequires:  perl(Test::More) >= 0.88
+ Provides:       perl(Error) = %{version}
+ Provides:       perl(Error::Simple) = %{version}
+@@ -50,7 +50,7 @@ Errors in the class 'Error' should not be thrown directly, but the user
+ should throw errors from a sub-class of 'Error'.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version} -p1
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Build.PL --installdirs=vendor
+diff --git a/Error-0.17030.tar.gz b/Error-0.17030.tar.gz
+deleted file mode 100644
+index b12b10b..0000000
+--- a/Error-0.17030.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:34d382276c0fb0d6b38355b94c96a30b12d834d5662eb53f088ee25e3e712924
+-size 33488
+diff --git a/Error-0.17031.tar.gz b/Error-0.17031.tar.gz
+new file mode 100644
+index 0000000..c50717c
+--- /dev/null
++++ b/Error-0.17031.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:0a85374cf9cbde5a5075f16e62246e5d36abde63ec08c5c5694f128f4546852f
++size 33644
+diff --git a/cpanspec.yml b/cpanspec.yml
+index 9b320f5..8108c4e 100644
+--- a/cpanspec.yml
++++ b/cpanspec.yml
+@@ -18,3 +18,5 @@
+ #skip_noarch: 1
+ #custom_build: -
+ #./Build build flags=%{?_smp_mflags} --myflag
++# 'ChangeLog' has older entries, and 'Changes' contains the recent ones
++changesfile: Changes

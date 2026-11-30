@@ -1,0 +1,130 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1226/perl-Devel-Cover-Report-Coveralls)\n",
+      "created_at": "2026-11-07T14:49:36+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1226.\n",
+      "created_at": "2026-11-07T14:56:19+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "1373+tinita@noreply.src.opensuse.org",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-07T23:54:58+01:00",
+      "message": "Add changelog entry\n\nThe file and format changed from Changes to Changes.md\n",
+      "sha": "fa986b33a728c2c0bbcc152b5c763fd927694887b246e7875b22d4d9e54a8bfb"
+    },
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-07T13:47:10Z",
+      "message": "Automatic update to Devel-Cover-Report-Coveralls-1.0.0.tar.gz\n",
+      "sha": "79a2448801a487609eecc28c633fe2e4d025ed4ae720e202aa9a8706cf384c55"
+    }
+  ],
+  "files": [
+    {
+      "additions": 16,
+      "deletions": 0,
+      "filename": "perl-Devel-Cover-Report-Coveralls.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 12,
+      "deletions": 16,
+      "filename": "perl-Devel-Cover-Report-Coveralls.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Devel-Cover-Report-Coveralls-0.32.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Devel-Cover-Report-Coveralls-1.0.0.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 72,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\n\nHints:\n- [ ] CHECK: Could not generate diff from CHANGELOG.md, using `diff`\n",
+    "changed_files": 4,
+    "created_at": "2026-11-07T14:47:28+01:00",
+    "default_branch": "main",
+    "deletions": 22,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Devel-Cover-Report-Coveralls",
+    "head_sha": "3a69991e363f67a7a69bd11d2d0c06803c71b154d8f893a5e4db608a37db6d1c",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-08T12:42:41+01:00",
+    "repo_name": "perl-Devel-Cover-Report-Coveralls",
+    "state": "closed",
+    "title": "Automatic update to Devel-Cover-Report-Coveralls-1.0.0.tar.gz",
+    "updated_at": "2026-11-08T12:43:03+01:00"
+  },
+  "number": 1,
+  "repo": "perl/perl-Devel-Cover-Report-Coveralls",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:57+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:57+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:57+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:57+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:57+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:58+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-07T14:47:58+01:00"
+    }
+  ]
+}

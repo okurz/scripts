@@ -1,0 +1,86 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1228/perl-Error)\n",
+      "created_at": "2026-11-07T23:27:22+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1228.\n",
+      "created_at": "2026-11-07T23:34:03+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "tina.mueller@suse.com",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-07T23:15:57+01:00",
+      "message": "Update to Error-0.17031.tar.gz\n",
+      "sha": "68513f84aecf65a69321de7bf84a12a658f3833d4758299f6483af4fe5a86eec"
+    },
+    {
+      "author_email": "tina.mueller@suse.com",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-07T23:09:07+01:00",
+      "message": "Configure changesfile in cpanspec.yml\n",
+      "sha": "b88a7d1217e95fe81822882fc28dbc116530e759aa7f383d8187d7745be02e96"
+    }
+  ],
+  "files": [
+    {
+      "additions": 11,
+      "deletions": 0,
+      "filename": "perl-Error.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 6,
+      "deletions": 6,
+      "filename": "perl-Error.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Error-0.17030.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Error-0.17031.tar.gz",
+      "status": "added"
+    },
+    {
+      "additions": 2,
+      "deletions": 0,
+      "filename": "cpanspec.yml",
+      "status": "changed"
+    }
+  ],
+  "meta": {
+    "additions": 22,
+    "author": "tinita",
+    "base_ref": "main",
+    "body": "-------------------------------------------------------------------\nSat Nov  7 22:09:44 UTC 2026 - Tina M\u00fcller <tina.mueller@suse.com>\n\n- updated to 0.170.310 (0.17031)\n   see /usr/share/doc/packages/perl-Error/Changes\n\n  0.17031         2026-10-27\n      - t/08warndie.t - update to handle blead's updated line number tracking by richardleach\n          - https://github.com/shlomif/perl-error.pm/pull/6\n          - Thanks @richardleach .",
+    "changed_files": 5,
+    "created_at": "2026-11-07T23:21:24+01:00",
+    "default_branch": "main",
+    "deletions": 9,
+    "draft": false,
+    "head_ref": "update",
+    "head_repo": "tinita/perl-Error",
+    "head_sha": "68513f84aecf65a69321de7bf84a12a658f3833d4758299f6483af4fe5a86eec",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-08T12:52:49+01:00",
+    "repo_name": "perl-Error",
+    "state": "closed",
+    "title": "Update to Error-0.17031.tar.gz",
+    "updated_at": "2026-11-08T12:53:10+01:00"
+  },
+  "number": 3,
+  "repo": "perl/perl-Error",
+  "reviews": []
+}

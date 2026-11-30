@@ -1,0 +1,117 @@
+diff --git a/perl-Net-DNS.changes b/perl-Net-DNS.changes
+index 73d4b1f..4382685 100644
+--- a/perl-Net-DNS.changes
++++ b/perl-Net-DNS.changes
+@@ -1,3 +1,17 @@
++-------------------------------------------------------------------
++Fri Nov 20 14:02:22 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 1.580.0 (1.58)
++   see /usr/share/doc/packages/perl-Net-DNS/Changes
++
++  **** 1.58 Nov 20, 2026
++
++	Implement DELEGPARAM as clone of DELEG RR.
++
++    Fix rt.cpan.org #183247
++    	Query ID predictable from a short sequence of observations
++    	[CVE-2026-101340]
++
+ -------------------------------------------------------------------
+ Wed Sep  2 09:42:43 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+@@ -11,6 +25,9 @@ Wed Sep  2 09:42:43 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+         CVE-2026-81928 bsc#1278084
+   Fix rt.cpan.org #180773
+         UNIX resolver can fail in taint mode
++  Fix rt.cpan.org #179945
++    	Remote code injection via EDNS EXTENDED ERROR
++    	[CVE-2026-64193] [bsc#1272212]
+ 
+ -------------------------------------------------------------------
+ Sat Jul 18 07:10:45 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+diff --git a/perl-Net-DNS.spec b/perl-Net-DNS.spec
+index 0e5e6b6..46d7540 100644
+--- a/perl-Net-DNS.spec
++++ b/perl-Net-DNS.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Net-DNS
+ Name:           perl-Net-DNS
+-Version:        1.570.0
++Version:        1.580.0
+ Release:        0
+-# 1.57 -> normalize -> 1.570.0
+-%define cpan_version 1.57
++# 1.58 -> normalize -> 1.580.0
++%define cpan_version 1.58
+ License:        MIT
+ Summary:        Perl Interface to the Domain Name System
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -82,8 +82,8 @@ Provides:       perl(Net::DNS::Mailbox) = 2002.0.0
+ Provides:       perl(Net::DNS::Mailbox1035)
+ Provides:       perl(Net::DNS::Mailbox2535)
+ Provides:       perl(Net::DNS::Nameserver) = 2002.0.0
+-Provides:       perl(Net::DNS::Packet) = 2003.0.0
+-Provides:       perl(Net::DNS::Parameters) = 2059.0.0
++Provides:       perl(Net::DNS::Packet) = 2067.0.0
++Provides:       perl(Net::DNS::Parameters) = 2066.0.0
+ Provides:       perl(Net::DNS::Question) = 2002.0.0
+ Provides:       perl(Net::DNS::RR) = 2037.0.0
+ Provides:       perl(Net::DNS::RR::A) = 2003.0.0
+@@ -99,6 +99,7 @@ Provides:       perl(Net::DNS::RR::CERT) = 2042.0.0
+ Provides:       perl(Net::DNS::RR::CNAME) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::CSYNC) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::DELEG) = 2053.0.0
++Provides:       perl(Net::DNS::RR::DELEGPARAM) = 2066.0.0
+ Provides:       perl(Net::DNS::RR::DHCID) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::DNAME) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::DNSKEY) = 2059.0.0
+@@ -152,9 +153,9 @@ Provides:       perl(Net::DNS::RR::PTR) = 2002.0.0
+ Provides:       perl(Net::DNS::RR::PX) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::RESINFO) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::RP) = 2002.0.0
+-Provides:       perl(Net::DNS::RR::RRSIG) = 2059.0.0
++Provides:       perl(Net::DNS::RR::RRSIG) = 2066.0.0
+ Provides:       perl(Net::DNS::RR::RT) = 2003.0.0
+-Provides:       perl(Net::DNS::RR::SIG) = 2057.0.0
++Provides:       perl(Net::DNS::RR::SIG) = 2066.0.0
+ Provides:       perl(Net::DNS::RR::SMIMEA) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::SOA) = 2002.0.0
+ Provides:       perl(Net::DNS::RR::SPF) = 2003.0.0
+@@ -163,7 +164,7 @@ Provides:       perl(Net::DNS::RR::SSHFP) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::SVCB) = 2043.0.0
+ Provides:       perl(Net::DNS::RR::TKEY) = 2035.0.0
+ Provides:       perl(Net::DNS::RR::TLSA) = 2003.0.0
+-Provides:       perl(Net::DNS::RR::TSIG) = 2060.0.0
++Provides:       perl(Net::DNS::RR::TSIG) = 2066.0.0
+ Provides:       perl(Net::DNS::RR::TXT) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::URI) = 2003.0.0
+ Provides:       perl(Net::DNS::RR::X25) = 2002.0.0
+@@ -194,7 +195,7 @@ Requires:       perl(warnings) >= 1.05
+ %description
+ Net::DNS is a collection of Perl modules that act as a Domain Name System
+ (DNS) resolver. It allows the programmer to perform DNS queries that are
+-beyond the capabilities of "gethostbyname" and "gethostbyaddr".
++beyond the capabilities of 'gethostbyname()' and 'gethostbyaddr()'.
+ 
+ The programmer should be familiar with the structure of a DNS packet and
+ the zone file presentation format described in RFC1035.
+diff --git a/Net-DNS-1.57.tar.gz b/Net-DNS-1.57.tar.gz
+deleted file mode 100644
+index b425fe7..0000000
+--- a/Net-DNS-1.57.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:7c98de329cb5d6a99abbb03aaad2866cb041092ed9936a7246908e170005b058
+-size 267831
+diff --git a/Net-DNS-1.58.tar.gz b/Net-DNS-1.58.tar.gz
+new file mode 100644
+index 0000000..60a3337
+--- /dev/null
++++ b/Net-DNS-1.58.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:6335e9e253bc457c7f7e26aaef673c613f62bde26ab8d1cbdd3ddfeb402871a7
++size 268477

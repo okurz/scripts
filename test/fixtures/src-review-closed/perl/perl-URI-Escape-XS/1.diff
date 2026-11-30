@@ -1,0 +1,93 @@
+diff --git a/perl-URI-Escape-XS.changes b/perl-URI-Escape-XS.changes
+index 7f5c86a..fca6b9c 100644
+--- a/perl-URI-Escape-XS.changes
++++ b/perl-URI-Escape-XS.changes
+@@ -1,3 +1,25 @@
++-------------------------------------------------------------------
++Wed Nov 11 12:48:11 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 0.150.0 (0.15)
++   see /usr/share/doc/packages/perl-URI-Escape-XS/Changes
++
++  $Revision: 0.15 $ $Date: 2026/11/10 15:10:37 $
++  ! XS.xs lib/URI/Escape/XS.pm t/01-compat.t
++    Pulled: make uri_escape() conform to RFC 3986 as URI::Escape
++    https://github.com/dankogai/p5-uri-escape-xs/pull/7
++  ! lib/URI/Escape/XS.pm
++    $VERSION is now assigned as a literal string instead of
++    being computed from the RCS keyword (cf. Encode).
++    Added DESCRIPTION in POD; updated mail address.
++  ! Makefile.PL
++    Declared minimum Perl version (5.8.1) and repository metadata.
++  + README.md .gitignore .github/workflows/*.yml
++  - .travis.yml META.yml
++  ! MANIFEST
++    CI moved from Travis CI to GitHub Actions.
++    META.yml is no longer tracked; make dist generates it.
++
+ -------------------------------------------------------------------
+ Sun Jun 12 13:58:06 UTC 2016 - coolo@suse.com
+ 
+diff --git a/perl-URI-Escape-XS.spec b/perl-URI-Escape-XS.spec
+index 7246e4a..36c070f 100644
+--- a/perl-URI-Escape-XS.spec
++++ b/perl-URI-Escape-XS.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-URI-Escape-XS
+ #
+-# Copyright (c) 2024 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name URI-Escape-XS
+ Name:           perl-URI-Escape-XS
+-Version:        0.140.0
++Version:        0.150.0
+ Release:        0
+-# 0.14 -> normalize -> 0.140.0
+-%define cpan_version 0.14
++# 0.15 -> normalize -> 0.150.0
++%define cpan_version 0.15
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Drop-In replacement for URI::Escape
+ URL:            https://metacpan.org/release/%{cpan_name}
+@@ -35,10 +35,15 @@ Provides:       perl(URI::Escape::XS) = %{version}
+ %{perl_requires}
+ 
+ %description
+-Drop-In replacement for URI::Escape
++ URI::Escape::XS is a drop-in replacement for URI::Escape for common cases which
++ offers much faster performance by using compiled XS code.
++
++ This module requires Perl 5.8.1 compared to 5.6.1 for URI::Escape.
++ The uri_escape_utf8 function from URI::Escape is not present here, as
++ our uri_escape() method handles UTF-8 characters automatically.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version}
++%autosetup -n %{cpan_name}-%{cpan_version} -p1
+ 
+ %build
+ perl Makefile.PL INSTALLDIRS=vendor OPTIMIZE="%{optflags}"
+diff --git a/URI-Escape-XS-0.14.tar.gz b/URI-Escape-XS-0.14.tar.gz
+deleted file mode 100644
+index 3fc8fda..0000000
+--- a/URI-Escape-XS-0.14.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:c39ac50c6c2b831ae4bf08692e6ca5d4a3f9c57dc4d7f9c4cb0663e2c86c2759
+-size 10336
+diff --git a/URI-Escape-XS-0.15.tar.gz b/URI-Escape-XS-0.15.tar.gz
+new file mode 100644
+index 0000000..92722ba
+--- /dev/null
++++ b/URI-Escape-XS-0.15.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:4f3ffb42e930e0d60410f29f0529952fb38bf93c03a5bcbb445daf92b5906d31
++size 11806

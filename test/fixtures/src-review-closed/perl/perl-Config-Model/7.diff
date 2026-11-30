@@ -1,0 +1,66 @@
+diff --git a/perl-Config-Model.changes b/perl-Config-Model.changes
+index 0c15468..c439eee 100644
+--- a/perl-Config-Model.changes
++++ b/perl-Config-Model.changes
+@@ -1,3 +1,25 @@
++-------------------------------------------------------------------
++Wed Nov 18 13:59:26 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 2.169.0 (2.169)
++   see /usr/share/doc/packages/perl-Config-Model/Changes
++
++  2.169 2026-11-17
++    New features:
++      * DumpAsData: add option to dump ordered hash as list of hash
++      * ObjTreeScanner: add ordered_hash_element_cb and
++        ordered_hash_element_hook callbacks
++      * Node: allow constructing a gist with any element
++      * ListId: allow sorting a list of nodes
++    Bug fixes:
++      * Loader: fix ~ (clear) action on check_list
++      * Node gist: handle node with missing mandatory value
++    Obsolete feature:
++      * AnyId: default_with_init is now obsolete
++    Doc updates:
++      * AnyId: clarify doc about "duplicates" property
++      * Model: document and fix legacy attribute
++
+ -------------------------------------------------------------------
+ Mon Oct  5 12:17:44 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Config-Model.spec b/perl-Config-Model.spec
+index 7124d98..df76331 100644
+--- a/perl-Config-Model.spec
++++ b/perl-Config-Model.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Config-Model
+ Name:           perl-Config-Model
+-Version:        2.168.0
++Version:        2.169.0
+ Release:        0
+-# 2.168 -> normalize -> 2.168.0
+-%define cpan_version 2.168
++# 2.169 -> normalize -> 2.169.0
++%define cpan_version 2.169
+ License:        LGPL-2.1-or-later
+ Summary:        Framework to validate, migrate and edit configuration files
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/Config-Model-2.168.tar.gz b/Config-Model-2.168.tar.gz
+deleted file mode 100644
+index fe743f2..0000000
+--- a/Config-Model-2.168.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:684b5320a00332991a5765f1732117691e6390a740f00b51e52d3635a406a745
+-size 405657
+diff --git a/Config-Model-2.169.tar.gz b/Config-Model-2.169.tar.gz
+new file mode 100644
+index 0000000..9c9f202
+--- /dev/null
++++ b/Config-Model-2.169.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:dfc7c2e0ca3a70751d71fe0ad0af6e6c1a083663cce52014a97be52219eb596c
++size 408556

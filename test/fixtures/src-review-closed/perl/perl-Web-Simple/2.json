@@ -1,0 +1,123 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1240/perl-Web-Simple)\n",
+      "created_at": "2026-11-10T14:36:41+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1240.\n",
+      "created_at": "2026-11-10T14:50:23+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-10T13:34:45Z",
+      "message": "Automatic update to Web-Simple-0.037.tar.gz\n",
+      "sha": "6c35381801084472da786739f81b9e6d0ddd61c75cad1e488f04d0f6d0b7e8d7"
+    }
+  ],
+  "files": [
+    {
+      "additions": 10,
+      "deletions": 0,
+      "filename": "perl-Web-Simple.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Web-Simple.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Web-Simple-0.036.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Web-Simple-0.037.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 16,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)\r\n\r\nHints:\r\n- [x] CHECK: Possibly security relevant changes\r\n",
+    "changed_files": 4,
+    "created_at": "2026-11-10T14:35:00+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Web-Simple",
+    "head_sha": "6c35381801084472da786739f81b9e6d0ddd61c75cad1e488f04d0f6d0b7e8d7",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:09:39+01:00",
+    "repo_name": "perl-Web-Simple",
+    "state": "closed",
+    "title": "Automatic update to Web-Simple-0.037.tar.gz",
+    "updated_at": "2026-11-18T12:10:01+01:00"
+  },
+  "number": 2,
+  "repo": "perl/perl-Web-Simple",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:30+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:30+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:30+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:31+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:31+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:31+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-10T14:35:31+01:00"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+diff --git a/perl-Cpanel-JSON-XS.changes b/perl-Cpanel-JSON-XS.changes
+index e167bc7..fc6a7ab 100644
+--- a/perl-Cpanel-JSON-XS.changes
++++ b/perl-Cpanel-JSON-XS.changes
+@@ -1,3 +1,51 @@
++-------------------------------------------------------------------
++Mon Nov 16 13:40:08 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 4.820.0 (4.82)
++   see /usr/share/doc/packages/perl-Cpanel-JSON-XS/Changes
++
+++++ PLEASE CHECK +++
++Could not generate diff from 'Changes', using `diff`
++
++--- /tmp/n7D5bzmoPz	2026-11-16 13:40:07.584253045 +0000
+++++ /tmp/HZODa34sbY	2026-11-16 13:40:07.584253045 +0000
++@@ -2,7 +2,34 @@
++ 
++ TODO: http://stevehanov.ca/blog/index.php?id=104 compression
++ 
++-4.80 2026-09-?? (rurban)
+++4.82 2026-11-16 (rurban)
+++
+++	- Security fixes, reported by Albert Gierlach (rivit):
+++	  * encode: JSON_TYPE_BOOL of a reference to a scalar other than 0 or 1
+++	    crashed (NULL stash) instead of croaking.
+++	  * encode: JSON_TYPE_FLOAT with allow_bignum and an integer value
+++	    overflowed the buffer by the appended ".0".
+++	  * encode: convert_blessed no longer expands Math::BigFloat objects
+++	    with a huge exponent into digits (memory exhaustion).
+++	  * decode: free the partial string on errors (leak of ~16KB per
+++	    document with strings > 16KB).
+++	  * decode: free enclosing arrays and hashes when a filter_json_object
+++	    or filter_json_single_key_object callback dies (leak).
+++	  * decode: -9223372036854775808 negated IV_MIN (undefined behaviour).
+++	  * incr_parse: a NUL byte between values is now an error and no longer
+++	    stalls the parser while the buffer grows forever.
+++	  * incr_parse: keep incr_pos consistent when the downgrade fails with
+++	    wide characters, and never underflow it when the incremental scanner
+++	    and the decoder disagree (allow_barekey). Fixes out-of-bounds
+++	    writes in incr_parse after incr_skip.
+++	- t/10_pc_keysort fix for perls older then 5.20, introduced with 4.81 (GH #262 eserte)
+++
+++4.81 2026-11-09 (rurban)
+++
+++	- Fix memory leak when croak is called while encoding a tied hash
+++	  in canonical mode (PR #261, Nikolay Shaplov, ISP RAS)
+++
+++4.80 2026-10-14 (rurban)
++ 	- Security fixes, reported by Stig Palmquist (CPANSec):
++ 	  * CVE-2026-110672 decode: free the hash key on "Duplicate keys not
++ 	    allowed" and on a missing ':' (leak).
++
+ -------------------------------------------------------------------
+ Thu Oct 15 09:56:08 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-Cpanel-JSON-XS.spec b/perl-Cpanel-JSON-XS.spec
+index 6957c7d..6215e79 100644
+--- a/perl-Cpanel-JSON-XS.spec
++++ b/perl-Cpanel-JSON-XS.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name Cpanel-JSON-XS
+ Name:           perl-Cpanel-JSON-XS
+-Version:        4.800.0
++Version:        4.820.0
+ Release:        0
+-# 4.80 -> normalize -> 4.800.0
+-%define cpan_version 4.80
++# 4.82 -> normalize -> 4.820.0
++%define cpan_version 4.82
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        CPanel fork of JSON::XS, fast and correct serializing
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/Cpanel-JSON-XS-4.80.tar.gz b/Cpanel-JSON-XS-4.80.tar.gz
+deleted file mode 100644
+index 5e226ef..0000000
+--- a/Cpanel-JSON-XS-4.80.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:080c125377a92a60844aec9d4532836ca144703986e3198cca3823ad7909aa25
+-size 299465
+diff --git a/Cpanel-JSON-XS-4.82.tar.gz b/Cpanel-JSON-XS-4.82.tar.gz
+new file mode 100644
+index 0000000..6e057d6
+--- /dev/null
++++ b/Cpanel-JSON-XS-4.82.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:ff84f5ef1d168e9dfdd4a164ed08a6a5b3bf2de57a63101cfdeb6173e22302dc
++size 301810

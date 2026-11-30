@@ -1,0 +1,86 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1229/perl-Devel-NYTProf)\n",
+      "created_at": "2026-11-07T23:40:52+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1229.\n",
+      "created_at": "2026-11-08T11:06:16+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "tina.mueller@suse.com",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-07T23:33:25+01:00",
+      "message": "Update to Devel-NYTProf-6.16.tar.gz\n",
+      "sha": "1e41f9814c5d71b9abeec9e3b8776c41d88795ba2b0680203b23c1c4b4489c6f"
+    },
+    {
+      "author_email": "tina.mueller@suse.com",
+      "author_name": "Tina M\u00fcller",
+      "created": "2026-11-07T23:31:55+01:00",
+      "message": "Configure changesformat pod\n",
+      "sha": "fc85984f4637f62866f12da53da493a385b262bcdb4a0ecf3c99572e0cf53481"
+    }
+  ],
+  "files": [
+    {
+      "additions": 21,
+      "deletions": 0,
+      "filename": "perl-Devel-NYTProf.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "filename": "perl-Devel-NYTProf.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Devel-NYTProf-6.15.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Devel-NYTProf-6.16.tar.gz",
+      "status": "added"
+    },
+    {
+      "additions": 2,
+      "deletions": 0,
+      "filename": "cpanspec.yml",
+      "status": "changed"
+    }
+  ],
+  "meta": {
+    "additions": 29,
+    "author": "tinita",
+    "base_ref": "main",
+    "body": "-------------------------------------------------------------------\nSat Nov  7 22:32:13 UTC 2026 - Tina M\u00fcller <tina.mueller@suse.com>\n\n- updated to 6.160.0 (6.16)\n   see /usr/share/doc/packages/perl-Devel-NYTProf/Changes\n\n    Changes in Devel::NYTProf 6.16 - 15th Oct 2026\n      Corrected POD formatting error noted by Gregor Herrmann; added 'Changes'\n      to list of files examined by Test::Pod. (GH 236\n      <https://github.com/timbunce/devel-nytprof/pull/236>).\n      Spelling corrections excerpted from a pull request by Josh Soref. (GH\n      228 <https://github.com/timbunce/devel-nytprof/pull/228>, reworked as GH\n      235 <https://github.com/timbunce/devel-nytprof/pull/235>.)\n      Revise some tests following blead line number tracking update, as\n      reported in (Perl 24903 <https://github.com/Perl/perl5/issues/24903>)\n      and corrected by Richard Leach. (GH 236\n      <https://github.com/timbunce/devel-nytprof/pull/236>).\n      Fix unused parameter warning in NYTP_fstrerror; noted and corrected by\n      Masahiro Iuchi. (GH 231\n      <https://github.com/timbunce/devel-nytprof/pull/231>).",
+    "changed_files": 5,
+    "created_at": "2026-11-07T23:35:17+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "update",
+    "head_repo": "tinita/perl-Devel-NYTProf",
+    "head_sha": "1e41f9814c5d71b9abeec9e3b8776c41d88795ba2b0680203b23c1c4b4489c6f",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-08T12:50:25+01:00",
+    "repo_name": "perl-Devel-NYTProf",
+    "state": "closed",
+    "title": "Update to Devel-NYTProf-6.16.tar.gz",
+    "updated_at": "2026-11-08T12:50:46+01:00"
+  },
+  "number": 3,
+  "repo": "perl/perl-Devel-NYTProf",
+  "reviews": []
+}

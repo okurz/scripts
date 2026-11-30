@@ -1,0 +1,121 @@
+diff --git a/perl-Devel-Cover-Report-Coveralls.changes b/perl-Devel-Cover-Report-Coveralls.changes
+index e74da13..4a7bb5f 100644
+--- a/perl-Devel-Cover-Report-Coveralls.changes
++++ b/perl-Devel-Cover-Report-Coveralls.changes
+@@ -1,3 +1,19 @@
++-------------------------------------------------------------------
++Sat Nov  7 13:47:10 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 1.0.0
++   see /usr/share/doc/packages/perl-Devel-Cover-Report-Coveralls/CHANGELOG.md
++   
++  ## [1.0.0] - 2026-11-07
++    - Update the usage examples for GitHub Actions (with parallel builds), Travis CI and the other CI services, and document `COVERALLS_NO_FAIL` and `COVERALLS_PERL_SERVICE_NAME` (#58)
++    - Do not wrap the commit ID, names, e-mail addresses and message from `git log` in single quotes on Windows (#54)
++    - **Breaking:** `cover -report coveralls` exits with a non-zero status when the upload to Coveralls fails, so the CI job fails. Set `COVERALLS_NO_FAIL=1` to exit 0, which also covers a missing repo token, e.g. on pull requests from forks (#56)
++    - **Breaking:** On GitHub Actions, report as `github` with the values of the official coverage-reporter: the build number is the run (`GITHUB_RUN_ID`) instead of the commit, pull requests send their number and source branch instead of `<number>/merge`, and parallel jobs can be grouped. GitHub Actions is detected by `GITHUB_ACTIONS` instead of `GITHUB_TOKEN`, and a repo token from `COVERALLS_REPO_TOKEN` or `.coveralls.yml` comes before `GITHUB_TOKEN`. Repositories that reported as `github-actions` now report as `github` (#52)
++    - **Breaking:** Travis CI also needs `COVERALLS_REPO_TOKEN` (or `repo_token` in `.coveralls.yml`), as Coveralls requires it there too (#53)
++    - Support GitLab CI, read `BUILD_NUMBER` on Jenkins, treat `COVERALLS_PARALLEL=false` and `0` as off, and send the branch, commit and pull request that CircleCI, Jenkins and Azure Pipelines give (#53)
++    - Require Perl 5.20 or later, the version the current Devel::Cover needs (#57)
++    - Do not send credentials in git remote URLs, and send each remote once with its fetch URL (#51)
++
+ -------------------------------------------------------------------
+ Thu May  4 12:13:53 UTC 2023 - Tina Müller <tina.mueller@suse.com>
+ 
+diff --git a/perl-Devel-Cover-Report-Coveralls.spec b/perl-Devel-Cover-Report-Coveralls.spec
+index f56892e..7e4606e 100644
+--- a/perl-Devel-Cover-Report-Coveralls.spec
++++ b/perl-Devel-Cover-Report-Coveralls.spec
+@@ -1,7 +1,7 @@
+ #
+ # spec file for package perl-Devel-Cover-Report-Coveralls
+ #
+-# Copyright (c) 2024 SUSE LLC
++# Copyright (c) 2026 SUSE LLC and contributors
+ #
+ # All modifications and additions to the file contributed by third parties
+ # remain the property of their copyright owners, unless otherwise agreed
+@@ -18,38 +18,34 @@
+ 
+ %define cpan_name Devel-Cover-Report-Coveralls
+ Name:           perl-Devel-Cover-Report-Coveralls
+-Version:        0.320.0
++Version:        1.0.0
+ Release:        0
+-# 0.32 -> normalize -> 0.320.0
+-%define cpan_version 0.32
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Coveralls backend for Devel::Cover
+ URL:            https://metacpan.org/release/%{cpan_name}
+-Source0:        https://cpan.metacpan.org/authors/id/M/MI/MIKIHOSHI/%{cpan_name}-%{cpan_version}.tar.gz
++Source0:        https://cpan.metacpan.org/authors/id/M/MI/MIKIHOSHI/%{cpan_name}-%{version}.tar.gz
+ Source1:        cpanspec.yml
+ Source100:      README.md
+ BuildArch:      noarch
+ BuildRequires:  perl
+ BuildRequires:  perl-macros
+-BuildRequires:  perl(Devel::Cover) >= 1.02
++BuildRequires:  perl(Devel::Cover) >= 1.20
+ BuildRequires:  perl(HTTP::Tiny) >= 0.043
+-BuildRequires:  perl(IO::Socket::SSL) >= 1.42
++BuildRequires:  perl(IO::Socket::SSL) >= 1.420
+ BuildRequires:  perl(JSON::PP)
+ BuildRequires:  perl(Module::Build)
+-BuildRequires:  perl(Module::Build::Tiny) >= 0.035
++BuildRequires:  perl(Module::Build::Tiny) >= 0.35
+ BuildRequires:  perl(Mozilla::CA)
+-BuildRequires:  perl(Net::SSLeay) >= 1.49
++BuildRequires:  perl(Net::SSLeay) >= 1.490
+ BuildRequires:  perl(Test::More) >= 0.98
+ BuildRequires:  perl(YAML)
+-Requires:       perl(Devel::Cover) >= 1.02
++Requires:       perl(Devel::Cover) >= 1.20
+ Requires:       perl(HTTP::Tiny) >= 0.043
+-Requires:       perl(IO::Socket::SSL) >= 1.42
++Requires:       perl(IO::Socket::SSL) >= 1.420
+ Requires:       perl(JSON::PP)
+ Requires:       perl(Mozilla::CA)
+-Requires:       perl(Net::SSLeay) >= 1.49
++Requires:       perl(Net::SSLeay) >= 1.490
+ Requires:       perl(YAML)
+-Provides:       perl(Devel::Cover::Report::Coveralls) = %{version}
+-%undefine       __perllib_provides
+ %{perl_requires}
+ 
+ %description
+@@ -58,7 +54,7 @@ a lot of nice features. This module provides seamless integration with
+ Devel::Cover in your perl projects.
+ 
+ %prep
+-%autosetup  -n %{cpan_name}-%{cpan_version}
++%autosetup -n %{cpan_name}-%{version} -p1
+ 
+ find . -type f ! -path "*/t/*" ! -name "*.pl" ! -path "*/bin/*" ! -path "*/script/*" ! -path "*/scripts/*" ! -name "configure" -print0 | xargs -0 chmod 644
+ 
+@@ -74,7 +70,7 @@ perl Build.PL --installdirs=vendor
+ %perl_gen_filelist
+ 
+ %files -f %{name}.files
+-%doc Changes README.md
++%doc CHANGELOG.md README.md RELEASE.md SECURITY.md
+ %license LICENSE
+ 
+ %changelog
+diff --git a/Devel-Cover-Report-Coveralls-0.32.tar.gz b/Devel-Cover-Report-Coveralls-0.32.tar.gz
+deleted file mode 100644
+index 5be2202..0000000
+--- a/Devel-Cover-Report-Coveralls-0.32.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:38dffb2afc67710183b30b0c9e91258a3cc728e4bc017594fc17e3b21a0294b1
+-size 14789
+diff --git a/Devel-Cover-Report-Coveralls-1.0.0.tar.gz b/Devel-Cover-Report-Coveralls-1.0.0.tar.gz
+new file mode 100644
+index 0000000..9302818
+--- /dev/null
++++ b/Devel-Cover-Report-Coveralls-1.0.0.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:e338bb73a2bffbcb98cff95b210d6b96e5de501ea9d66fe7798ac4fbc15264e1
++size 28759

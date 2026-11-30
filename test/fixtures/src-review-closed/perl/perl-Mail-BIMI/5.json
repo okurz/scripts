@@ -1,0 +1,128 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1254/perl-Mail-BIMI)\n",
+      "created_at": "2026-11-16T14:49:00+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1254.\n",
+      "created_at": "2026-11-16T16:59:27+01:00"
+    },
+    {
+      "author": "okurz",
+      "body": "oops, saw the unresolvables too late",
+      "created_at": "2026-11-18T12:10:32+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-16T13:41:50Z",
+      "message": "Automatic update to Mail-BIMI-3.20261116.tar.gz\n",
+      "sha": "90e328b954a3a1a750c940a29a7532b893c8e7f8f349edcfff70ac3d6e90b216"
+    }
+  ],
+  "files": [
+    {
+      "additions": 10,
+      "deletions": 0,
+      "filename": "perl-Mail-BIMI.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 4,
+      "deletions": 3,
+      "filename": "perl-Mail-BIMI.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Mail-BIMI-3.20260824.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Mail-BIMI-3.20261116.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 17,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-16T14:42:08+01:00",
+    "default_branch": "main",
+    "deletions": 6,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Mail-BIMI",
+    "head_sha": "90e328b954a3a1a750c940a29a7532b893c8e7f8f349edcfff70ac3d6e90b216",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-18T12:10:16+01:00",
+    "repo_name": "perl-Mail-BIMI",
+    "state": "closed",
+    "title": "Automatic update to Mail-BIMI-3.20261116.tar.gz",
+    "updated_at": "2026-11-18T12:10:37+01:00"
+  },
+  "number": 5,
+  "repo": "perl/perl-Mail-BIMI",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:38+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:38+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:38+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:39+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:39+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:39+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-16T14:42:39+01:00"
+    }
+  ]
+}

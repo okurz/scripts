@@ -1,0 +1,58 @@
+diff --git a/perl-CPAN-Perl-Releases.changes b/perl-CPAN-Perl-Releases.changes
+index febbb96..fefdab0 100644
+--- a/perl-CPAN-Perl-Releases.changes
++++ b/perl-CPAN-Perl-Releases.changes
+@@ -1,3 +1,17 @@
++-------------------------------------------------------------------
++Thu Nov 19 14:26:57 UTC 2026 - Tina Müller <timueller+perl@suse.de>
++
++- updated to 5.202.611.190 (5.20261119)
++   see /usr/share/doc/packages/perl-CPAN-Perl-Releases/Changes
++
++   version 5.20261119 at 2026-11-19 11:40:05 +0000
++
++     Change: 84695f9f94e7ea11a7b1865978900e0485601e83
++     Author: Chris 'BinGOs' Williams <chris@bingosnet.co.uk>
++     Date : 2026-11-19 11:40:05 +0000
++
++       Updated for v5.45.5
++
+ -------------------------------------------------------------------
+ Thu Oct 22 10:12:08 UTC 2026 - Tina Müller <timueller+perl@suse.de>
+ 
+diff --git a/perl-CPAN-Perl-Releases.spec b/perl-CPAN-Perl-Releases.spec
+index 605acff..63d7d2b 100644
+--- a/perl-CPAN-Perl-Releases.spec
++++ b/perl-CPAN-Perl-Releases.spec
+@@ -18,10 +18,10 @@
+ 
+ %define cpan_name CPAN-Perl-Releases
+ Name:           perl-CPAN-Perl-Releases
+-Version:        5.202.610.220
++Version:        5.202.611.190
+ Release:        0
+-# 5.20261022 -> normalize -> 5.202.610.220
+-%define cpan_version 5.20261022
++# 5.20261119 -> normalize -> 5.202.611.190
++%define cpan_version 5.20261119
+ License:        Artistic-1.0 OR GPL-1.0-or-later
+ Summary:        Mapping Perl releases on CPAN to the location of the tarballs
+ URL:            https://metacpan.org/release/%{cpan_name}
+diff --git a/CPAN-Perl-Releases-5.20261022.tar.gz b/CPAN-Perl-Releases-5.20261022.tar.gz
+deleted file mode 100644
+index 6395292..0000000
+--- a/CPAN-Perl-Releases-5.20261022.tar.gz
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:ff5640634ead57ed19ad7359f32c447e752e9f1bd05b35a901f129dd3de9e3ea
+-size 23246
+diff --git a/CPAN-Perl-Releases-5.20261119.tar.gz b/CPAN-Perl-Releases-5.20261119.tar.gz
+new file mode 100644
+index 0000000..c67d76f
+--- /dev/null
++++ b/CPAN-Perl-Releases-5.20261119.tar.gz
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:95037fae8014803b4902174f4f8fc59397f922147385e562fa53db62ff40b89d
++size 23304

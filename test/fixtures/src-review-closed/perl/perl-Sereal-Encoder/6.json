@@ -1,0 +1,138 @@
+{
+  "comments": [
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "![Build results](https://br.opensuse.org/status/home:autogits_obs_staging_bot:perl:PR:1249/perl-Sereal-Encoder)\n",
+      "created_at": "2026-11-12T14:58:54+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build failed, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1249.\n",
+      "created_at": "2026-11-12T15:05:38+01:00"
+    },
+    {
+      "author": "okurz",
+      "body": "@tinita what about the unresolvables?",
+      "created_at": "2026-11-19T10:29:18+01:00"
+    },
+    {
+      "author": "tinita",
+      "body": "> @tinita what about the unresolvables?\r\n\r\nGood catch. However, Sereal-Decoder 7.3 has been submitted to Factory and was just accepted 19 hours ago: https://build.opensuse.org/request/show/1398407\r\nI assume it can take that long until everything is built...",
+      "created_at": "2026-11-19T13:31:50+01:00"
+    },
+    {
+      "author": "autogits_obs_staging_bot",
+      "body": "Build successful, for more information go in https://build.opensuse.org/project/show/home:autogits_obs_staging_bot:perl:PR:1249.\n",
+      "created_at": "2026-11-21T13:24:10+01:00"
+    }
+  ],
+  "commits": [
+    {
+      "author_email": "timueller+perl@suse.de",
+      "author_name": "cpanmirror",
+      "created": "2026-11-16T13:45:23Z",
+      "message": "Automatic update to Sereal-Encoder-7.003.tar.gz\n",
+      "sha": "c654e0279ca98acd771d328787de06cad7c3a21c471cfccc5e27118dce9c0982"
+    }
+  ],
+  "files": [
+    {
+      "additions": 29,
+      "deletions": 0,
+      "filename": "perl-Sereal-Encoder.changes",
+      "status": "changed"
+    },
+    {
+      "additions": 5,
+      "deletions": 5,
+      "filename": "perl-Sereal-Encoder.spec",
+      "status": "changed"
+    },
+    {
+      "additions": 0,
+      "deletions": 3,
+      "filename": "Sereal-Encoder-7.001.tar.gz",
+      "status": "deleted"
+    },
+    {
+      "additions": 3,
+      "deletions": 0,
+      "filename": "Sereal-Encoder-7.003.tar.gz",
+      "status": "added"
+    }
+  ],
+  "meta": {
+    "additions": 88,
+    "author": "cpanmirror",
+    "base_ref": "main",
+    "body": "Check [the update process docs](https://src.opensuse.org/tinita/perl-update-process)",
+    "changed_files": 4,
+    "created_at": "2026-11-12T14:51:55+01:00",
+    "default_branch": "main",
+    "deletions": 8,
+    "draft": false,
+    "head_ref": "autoupdate",
+    "head_repo": "cpanmirror/perl-Sereal-Encoder",
+    "head_sha": "b58d8066b1263090293606f0da8eb619ae145f316c8e4e267adfce94d8468cf4",
+    "mergeable": true,
+    "merged": true,
+    "merged_at": "2026-11-21T20:25:33+01:00",
+    "repo_name": "perl-Sereal-Encoder",
+    "state": "closed",
+    "title": "Automatic update to Sereal-Encoder-7.002.tar.gz",
+    "updated_at": "2026-11-21T20:25:54+01:00"
+  },
+  "number": 6,
+  "repo": "perl/perl-Sereal-Encoder",
+  "reviews": [
+    {
+      "author": "computersalat",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "dstoecker",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "kraih",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "okurz",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "rjschwei",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "smithfarm",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    },
+    {
+      "author": "tinita",
+      "commit_id": "",
+      "dismissed": false,
+      "state": "REQUEST_REVIEW",
+      "submitted_at": "2026-11-12T14:52:25+01:00"
+    }
+  ]
+}
