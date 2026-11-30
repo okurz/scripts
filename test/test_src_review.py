@@ -293,6 +293,16 @@ def test_head_commit_picks_the_head_of_several_commits(sut, good):
     assert sut.head_commit(good)["sha"] == HEAD
 
 
+def test_replay_judges_a_merged_pull_request_as_if_it_were_open(sut, good):
+    good["meta"]["merged"] = True
+
+    live = decide(sut, good)
+    replayed = sut.decide(good, sut.Policy(), sut.Context(now=NOW), replay=True)
+
+    assert live.reasons == ("G4 state: already merged",)
+    assert (replayed.action, replayed.reasons) == ("merge", ())
+
+
 def test_facts_carry_the_approval_inputs(sut, good):
     decision = decide(sut, good)
 

@@ -132,6 +132,7 @@ class Case:
     pull: dict[str, Any]
     policy: Policy
     context: Context
+    replay: bool = False
 
 
 @dataclass(frozen=True)
@@ -205,6 +206,8 @@ def rows_from_pulls(
     policy: Policy,
     context: Context,
     run: Run | None = None,
+    *,
+    replay: bool = False,
 ) -> list[Row]:
     """Return one row per pull request: a recorded skip, a decision, or nothing for a draft."""
     rows = []
@@ -212,7 +215,7 @@ def rows_from_pulls(
         if reasons := skip_reasons(pull["meta"]):
             rows.append(Row(pull=pull_label(pull), action=SKIP, reasons=reasons))
         elif not pull["meta"]["draft"] and not (run is not None and run.merged(pull)):
-            decision = decide(pull, policy, context)
+            decision = decide(pull, policy, context, replay=replay)
             if run is not None and decision.action == MERGE:
                 decision = run.apply(pull, decision)
             rows.append(
@@ -394,7 +397,7 @@ def check_build(case: Case) -> str | None:
 def check_state(case: Case) -> str | None:
     """G4: the pull request must be open, mergeable and not carry my objection."""
     meta = case.pull["meta"]
-    if meta["merged"]:
+    if meta["merged"] and not case.replay:
         return "already merged"
     if not meta["mergeable"]:
         return "not mergeable"
@@ -585,9 +588,9 @@ def facts(case: Case) -> dict[str, Any]:
     return found
 
 
-def decide(pull: dict[str, Any], policy: Policy, context: Context) -> Decision:
+def decide(pull: dict[str, Any], policy: Policy, context: Context, *, replay: bool = False) -> Decision:
     """Run the rule table over one snapshot; the first failing rule names the reason."""
-    case = Case(pull=pull, policy=policy, context=context)
+    case = Case(pull=pull, policy=policy, context=context, replay=replay)
     found = facts(case)
     for name, rule in RULES:
         try:
@@ -1033,7 +1036,8 @@ def main(
     )
     now = datetime.now(tz=UTC)
     if input_path is not None:
-        report(rows_from_pulls(load_pulls(input_path), policy, Context(now=now)), orgs_used, as_json=as_json)
+        rows = rows_from_pulls(load_pulls(input_path), policy, Context(now=now), replay=True)
+        report(rows, orgs_used, as_json=as_json)
         return
     ledger_file = ledger_path.expanduser()
     token = load_token(token_file.expanduser())
