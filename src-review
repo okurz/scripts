@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import typer
 
-from gitea_client import REQUEST_TIMEOUT_S, load_token, request, request_text, search_issues
+from gitea_client import REQUEST_TIMEOUT_S, APIError, load_token, request, request_text, search_issues
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -31,6 +31,13 @@ DEFAULT_BASE_URL = "https://src.opensuse.org"
 DEFAULT_TOKEN_FILE = "~/.gitea_src_opensuse_org_token_public_rw"
 DEFAULT_ORGS = ("perl",)
 DEFAULT_ACTOR = "okurz"
+DEFAULT_LEDGER = "~/.cache/src-review/decisions.jsonl"
+DEFAULT_DIGEST = "~/.cache/src-review/digest.md"
+OBS_PROJECT = "devel:languages:perl"
+MERGE_STYLE = "fast-forward-only"
+MERGE_ATTEMPTS = 2
+WITNESS_DELAY_MINUTES = 30
+APPROVAL_MARKER = "Automated trivial-update approval by src-review"
 REVIEW_REQUESTED_QUERY = "review_requested=true&type=pulls&state=open"
 BOOKKEEPING_REPOS = frozenset({"_ObsPrj"})
 WIP_MARKER = "WIP"
@@ -41,6 +48,9 @@ REMOVED = "removed"
 MERGE = "merge"
 ESCALATE = "escalate"
 SKIP = "skip"
+APPROVED = "approved"
+PICKED_UP = "picked-up"
+UNVERIFIED = "unverified"
 
 FILE_HEADER = re.compile(r"^diff --git a/\S+ b/(?P<name>\S+)$")
 HUNK_HEADER = re.compile(r"^@@ -(?P<start>\d+)(?:,\d+)? \+\d+(?:,\d+)? @@")
@@ -62,6 +72,7 @@ CHANGES_HEADER = re.compile(r"^\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} UTC \d{4} 
 UNCHECKED_HINT = re.compile(r"^\s*[-*]\s*\[ \]\s*(?P<hint>CHECK:[^\r\n]*)", re.MULTILINE)
 BUILD_COMMENT = re.compile(r"^Build (?P<result>successful|failed)\b")
 BUILD_PROJECT = re.compile(r"https://build\.opensuse\.org/project/show/[\w:.@+-]+")
+SCMSYNC = re.compile(r"<scmsync>[^<]*</scmsync>")
 
 
 class UnparsableError(Exception):
@@ -189,14 +200,21 @@ def skip_reasons(meta: dict[str, Any]) -> tuple[str, ...]:
     return ("skipped: WIP",) if WIP_MARKER in meta["title"].upper() else ()
 
 
-def rows_from_pulls(pulls: Iterable[dict[str, Any]], policy: Policy, context: Context) -> list[Row]:
+def rows_from_pulls(
+    pulls: Iterable[dict[str, Any]],
+    policy: Policy,
+    context: Context,
+    run: Run | None = None,
+) -> list[Row]:
     """Return one row per pull request: a recorded skip, a decision, or nothing for a draft."""
     rows = []
     for pull in pulls:
         if reasons := skip_reasons(pull["meta"]):
             rows.append(Row(pull=pull_label(pull), action=SKIP, reasons=reasons))
-        elif not pull["meta"]["draft"]:
+        elif not pull["meta"]["draft"] and not (run is not None and run.merged(pull)):
             decision = decide(pull, policy, context)
+            if run is not None and decision.action == MERGE:
+                decision = run.apply(pull, decision)
             rows.append(
                 Row(pull=pull_label(pull), action=decision.action, reasons=decision.reasons, facts=decision.facts)
             )
@@ -501,6 +519,15 @@ def check_hints(case: Case) -> str | None:
     return f"unchecked hint {match['hint']}" if match else None
 
 
+def cap_reason(context: Context, policy: Policy) -> str | None:
+    """Return why the merge budgets refuse one more merge."""
+    if context.merges_this_run >= policy.max_merges:
+        return f"--limit of {policy.max_merges} merges per run reached"
+    if context.merges_today >= policy.max_merges_per_day:
+        return f"{policy.max_merges_per_day} merges per day reached"
+    return None
+
+
 def check_caps(case: Case) -> str | None:
     """G9: the org, the diff size and the merge budgets must allow the merge."""
     meta, policy = case.pull["meta"], case.policy
@@ -510,11 +537,7 @@ def check_caps(case: Case) -> str | None:
     lines = meta["additions"] + meta["deletions"]
     if lines > policy.max_diff_lines:
         return f"{lines} changed lines exceed {policy.max_diff_lines}"
-    if case.context.merges_this_run >= policy.max_merges:
-        return f"--limit of {policy.max_merges} merges per run reached"
-    if case.context.merges_today >= policy.max_merges_per_day:
-        return f"{policy.max_merges_per_day} merges per day reached"
-    return None
+    return cap_reason(case.context, policy)
 
 
 def check_settle(case: Case) -> str | None:
@@ -574,6 +597,246 @@ def decide(pull: dict[str, Any], policy: Policy, context: Context) -> Decision:
         if detail is not None:
             return Decision(action=ESCALATE, reasons=(f"{name}: {detail}",), facts=found)
     return Decision(action=MERGE, reasons=(), facts=found)
+
+
+def ledger_key(repo: str, number: int, head_sha: str) -> tuple[str, int, str]:
+    """Return the ledger key of one pull request at one head."""
+    return (repo, number, head_sha)
+
+
+def load_ledger(path: Path) -> dict[tuple[str, int, str], dict[str, Any]]:
+    """Return the newest ledger row per pull request and head."""
+    ledger: dict[tuple[str, int, str], dict[str, Any]] = {}
+    if not path.is_file():
+        return ledger
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            state = json.loads(line)
+            ledger[ledger_key(state["repo"], state["pull"], state["head_sha"])] = state
+    return ledger
+
+
+def append_ledger(path: Path, state: dict[str, Any]) -> None:
+    """Append one state row to the ledger."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(state, sort_keys=True) + "\n")
+
+
+def merges_today(ledger: dict[tuple[str, int, str], dict[str, Any]], now: datetime) -> int:
+    """Return how many pull requests this tool merged since midnight UTC."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return len([
+        state for state in ledger.values() if state.get("merged_at") and moment(state["merged_at"]) >= midnight
+    ])
+
+
+def approval_body(label: str, facts: dict[str, Any]) -> str:
+    """Return the approval body that marks an automated approval as such."""
+    passed = ", ".join(name for name, _rule in RULES)
+    return "\n".join([
+        f"{APPROVAL_MARKER} — rules G1-G11 passed, build {facts['build_url']}.",
+        "",
+        f"- version: {facts['version']} (cpan version {facts['cpan_version']})",
+        f"- pull request: {label} at {facts['head_sha']}",
+        f"- rules passed: {passed}",
+    ])
+
+
+def post_approval(client: httpx.Client, ref: PullRef, label: str, facts: dict[str, Any], actor: str) -> str | None:
+    """Approve the head and return why the approval is not visible, if it is not."""
+    reviews_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}/reviews"
+    approval = {"event": "APPROVED", "body": approval_body(label, facts), "commit_id": facts["head_sha"]}
+    try:
+        request(client, "POST", reviews_path, approval)
+    except APIError as err:
+        return str(err)
+    _, reviews = request(client, "GET", reviews_path)
+    visible = [
+        review
+        for review in reviews
+        if review.get("user", {}).get("login") == actor
+        and review.get("state") == "APPROVED"
+        and review.get("commit_id") == facts["head_sha"]
+    ]
+    return None if visible else "the approval is not visible on the head"
+
+
+def post_merge(client: httpx.Client, ref: PullRef, head: str) -> str | None:
+    """Merge the head and return why the verify re-read does not show it, if it does not."""
+    merge_path = f"/api/v1/repos/{ref.repo}/pulls/{ref.number}/merge"
+    body = {"Do": MERGE_STYLE, "head_commit_id": head, "delete_branch_after_merge": False}
+    try:
+        request(client, "POST", merge_path, body)
+    except APIError as err:
+        return str(err)
+    _, merged = request(client, "GET", f"/api/v1/repos/{ref.repo}/pulls/{ref.number}")
+    if not merged.get("merged"):
+        return "the pull request is not merged after the merge call"
+    if merged["head"]["sha"] != head:
+        return f"the head moved to {merged['head']['sha']} during the merge"
+    return None
+
+
+def retry_problem(state: dict[str, Any]) -> str | None:
+    """Return why a head that already failed to merge must not be retried again."""
+    attempts = state.get("merge_attempts", 0)
+    return f"giving up after {attempts} merge attempts: {state.get('error')}" if attempts >= MERGE_ATTEMPTS else None
+
+
+@dataclass
+class Run:
+    """The write stages of one invocation: the client, the ledger and the merge budgets."""
+
+    client: httpx.Client
+    policy: Policy
+    ledger_path: Path
+    ledger: dict[tuple[str, int, str], dict[str, Any]]
+    now: datetime
+    approve: bool
+    merge: bool
+    merged_now: int = 0
+
+    def merged(self, pull: dict[str, Any]) -> bool:
+        """Return whether this tool already merged this head."""
+        key = ledger_key(pull["repo"], pull["number"], pull["meta"]["head_sha"])
+        return bool(self.ledger.get(key, {}).get("merged_at"))
+
+    def apply(self, pull: dict[str, Any], decision: Decision) -> Decision:
+        """Approve, merge and record one merge decision."""
+        state = self.state_of(pull, decision)
+        if not state.get("approved_at"):
+            problem = post_approval(
+                self.client,
+                PullRef(pull["repo"], pull["number"]),
+                pull_label(pull),
+                decision.facts,
+                self.policy.actor,
+            )
+            if problem:
+                return self.fail(state, problem)
+            state["approved_at"] = self.now.isoformat()
+            self.record(state)
+        if not self.merge:
+            return Decision(action=APPROVED, reasons=(), facts=decision.facts)
+        budget = Context(
+            now=self.now, merges_today=merges_today(self.ledger, self.now), merges_this_run=self.merged_now
+        )
+        problem = cap_reason(budget, self.policy) or retry_problem(state)
+        return self.fail(state, problem) if problem else self.merge_head(state)
+
+    def state_of(self, pull: dict[str, Any], decision: Decision) -> dict[str, Any]:
+        """Return the ledger state of this head, extended by this decision."""
+        key = ledger_key(pull["repo"], pull["number"], decision.facts["head_sha"])
+        state = dict(self.ledger.get(key, {}))
+        state.update({
+            "repo": pull["repo"],
+            "pull": pull["number"],
+            "head_sha": decision.facts["head_sha"],
+            "package": pull["meta"]["repo_name"],
+            "actor": self.policy.actor,
+            "action": decision.action,
+            "reasons": list(decision.reasons),
+            "facts": decision.facts,
+            "decided_at": self.now.isoformat(),
+        })
+        return state
+
+    def merge_head(self, state: dict[str, Any]) -> Decision:
+        """Post the merge and record whether it landed."""
+        problem = post_merge(self.client, PullRef(state["repo"], state["pull"]), state["head_sha"])
+        state["merge_attempts"] = state.get("merge_attempts", 0) + 1
+        if problem:
+            return self.fail(state, problem)
+        state["merged_at"] = self.now.isoformat()
+        # A fast-forward-only merge leaves the branch at the head commit, which is what OBS picks up.
+        state["merged_sha"] = state["head_sha"]
+        self.record(state)
+        self.merged_now += 1
+        return Decision(action=MERGE, reasons=(), facts=state["facts"])
+
+    def fail(self, state: dict[str, Any], problem: str) -> Decision:
+        """Record the apply failure and return the escalation it becomes."""
+        state["error"] = problem
+        self.record(state)
+        return Decision(action=ESCALATE, reasons=(f"apply: {problem}",), facts=state["facts"])
+
+    def record(self, state: dict[str, Any]) -> None:
+        """Append the state to the ledger file and to the in-memory map."""
+        self.ledger[ledger_key(state["repo"], state["pull"], state["head_sha"])] = state
+        append_ledger(self.ledger_path, state)
+
+
+def witness_verdict(package: str, sha: str) -> str:
+    """Return whether OBS picked the merge up, from one read-only metadata read."""
+    completed = subprocess.run(
+        ["osc", "meta", "pkg", OBS_PROJECT, package], capture_output=True, text=True, check=False
+    )
+    if completed.returncode:
+        return UNVERIFIED
+    scmsync = SCMSYNC.search(completed.stdout)
+    return PICKED_UP if scmsync and sha in scmsync[0] else UNVERIFIED
+
+
+def witness_due(
+    path: Path,
+    ledger: dict[tuple[str, int, str], dict[str, Any]],
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """Record the OBS verdict for every merge older than the witness delay."""
+    witnessed = []
+    for key, state in list(ledger.items()):
+        merged_at = state.get("merged_at")
+        if not merged_at or state.get("witness"):
+            continue
+        if moment(merged_at) + timedelta(minutes=WITNESS_DELAY_MINUTES) > now:
+            continue
+        verdict = witness_verdict(state["package"], state["merged_sha"])
+        witnessed_state = {**state, "witness": verdict, "witnessed_at": now.isoformat()}
+        ledger[key] = witnessed_state
+        append_ledger(path, witnessed_state)
+        witnessed.append(witnessed_state)
+    return witnessed
+
+
+def digest_detail(row: Row) -> str:
+    """Return the detail part of one digest line."""
+    if row.action == MERGE and row.facts.get("version"):
+        return f" {row.facts['version']} — build {row.facts['build_url']}"
+    return f" — {', '.join(row.reasons)}" if row.reasons else ""
+
+
+def digest_section(rows: Sequence[Row], witnessed: Sequence[dict[str, Any]], now: datetime) -> str:
+    """Return the digest section of one run."""
+    lines = [f"## {now.isoformat(timespec='seconds')} src-review", ""]
+    for action in (MERGE, APPROVED, ESCALATE, SKIP):
+        lines.extend(f"- {action}: {row.pull}{digest_detail(row)}" for row in rows if row.action == action)
+    lines.extend(f"- witness: {state['repo']}!{state['pull']} {state['witness']}" for state in witnessed)
+    return "\n".join(lines) + "\n"
+
+
+def append_digest(path: Path, section: str) -> None:
+    """Append one run section to the digest file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(section)
+
+
+def report_token(client: httpx.Client, rows: Sequence[Row]) -> None:
+    """Print the token's login and its permissions on every repo this run would merge into."""
+    _, me = request(client, "GET", "/api/v1/user")
+    typer.echo(f"acting as {me['login']} on {client.base_url}")
+    refused = 0
+    for repo in sorted({parse_label(row.pull).repo for row in rows if row.action == MERGE}):
+        _, data = request(client, "GET", f"/api/v1/repos/{repo}")
+        permissions = data.get("permissions") or {}
+        typer.echo(
+            f"{repo}: admin={permissions.get('admin')} push={permissions.get('push')} pull={permissions.get('pull')}"
+        )
+        refused += not permissions.get("push")
+    if refused:
+        typer.echo(f"error: the token cannot push to {refused} repo(s)", err=True)
+        raise typer.Exit(code=3)
 
 
 def reduce_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -689,18 +952,14 @@ def load_pulls(path: Path) -> list[dict[str, Any]]:
 
 
 def fetch_pulls(
-    base_url: str,
-    token_file: Path,
+    client: httpx.Client,
     orgs: Sequence[str],
     only: Sequence[str],
     record_dir: Path | None,
 ) -> list[dict[str, Any]]:
     """Snapshot the review queue, or the named pull requests, and record them when asked."""
-    token = load_token(token_file.expanduser())
-    headers = {"Authorization": f"token {token}"}
-    with httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=REQUEST_TIMEOUT_S) as client:
-        refs = [parse_label(label) for label in only] or refs_from_search(client, orgs)
-        pulls = [snapshot_pull(client, ref) for ref in refs]
+    refs = [parse_label(label) for label in only] or refs_from_search(client, orgs)
+    pulls = [snapshot_pull(client, ref) for ref in refs]
     if record_dir is not None:
         for pull in pulls:
             record_pull(record_dir, pull)
@@ -739,15 +998,27 @@ def main(
     limit: int = typer.Option(10, "--limit", help="Merge cap per run."),
     max_merges_per_day: int = typer.Option(3, "--max-merges-per-day", help="Daily merge cap."),
     settle_minutes: int = typer.Option(15, "--settle-minutes", help="Minutes a PR must be idle (G10)."),
+    approve: bool = typer.Option(False, "--approve", help="Post the approval, change nothing else."),
+    merge: bool = typer.Option(False, "--merge", help="Approve and then merge."),
+    check_token: bool = typer.Option(False, "--check-token", help="Report the token's permissions and exit."),
+    digest: bool = typer.Option(False, "--digest", help="Append the run to the digest file."),
+    ledger_path: Path = typer.Option(Path(DEFAULT_LEDGER), "--ledger", help="Ledger of decisions and merges."),
+    digest_path: Path = typer.Option(Path(DEFAULT_DIGEST), "--digest-file", help="Digest appended per run."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report only, change nothing."),
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
 ) -> None:
-    """Report the trivial package-update pull requests this tool would approve and merge."""
-    if not dry_run:
-        typer.echo("error: --dry-run is the only implemented mode", err=True)
+    """Report, approve and merge the trivial package-update pull requests of the queue."""
+    if dry_run and (approve or merge):
+        typer.echo("error: --dry-run cannot be combined with --approve or --merge", err=True)
+        raise typer.Exit(code=2)
+    if not (dry_run or approve or merge or check_token):
+        typer.echo("error: pass --dry-run, --approve, --merge or --check-token", err=True)
         raise typer.Exit(code=2)
     if input_path is not None and (orgs or only):
         typer.echo("error: --input replays what was recorded; --orgs and --only filter the live queue", err=True)
+        raise typer.Exit(code=2)
+    if input_path is not None and (approve or merge):
+        typer.echo("error: --input replays without a client, so it cannot approve or merge", err=True)
         raise typer.Exit(code=2)
     orgs_used = orgs or list(DEFAULT_ORGS)
     policy = Policy(
@@ -760,13 +1031,36 @@ def main(
         max_merges_per_day=max_merges_per_day,
         settle_minutes=settle_minutes,
     )
-    pulls = (
-        load_pulls(input_path)
-        if input_path is not None
-        else fetch_pulls(base_url, token_file, orgs_used, only, record_dir)
-    )
-    context = Context(now=datetime.now(tz=UTC))
-    report(rows_from_pulls(pulls, policy, context), orgs_used, as_json=as_json)
+    now = datetime.now(tz=UTC)
+    if input_path is not None:
+        report(rows_from_pulls(load_pulls(input_path), policy, Context(now=now)), orgs_used, as_json=as_json)
+        return
+    ledger_file = ledger_path.expanduser()
+    token = load_token(token_file.expanduser())
+    headers = {"Authorization": f"token {token}"}
+    with httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=REQUEST_TIMEOUT_S) as client:
+        run = (
+            Run(
+                client=client,
+                policy=policy,
+                ledger_path=ledger_file,
+                ledger=load_ledger(ledger_file),
+                now=now,
+                approve=approve,
+                merge=merge,
+            )
+            if approve or merge
+            else None
+        )
+        context = Context(now=now, merges_today=merges_today(run.ledger, now) if run is not None else 0)
+        rows = rows_from_pulls(fetch_pulls(client, orgs_used, only, record_dir), policy, context, run)
+        if check_token:
+            report_token(client, rows)
+            return
+        witnessed = witness_due(ledger_file, run.ledger, now) if run is not None else []
+    if digest:
+        append_digest(digest_path.expanduser(), digest_section(rows, witnessed, now))
+    report(rows, orgs_used, as_json=as_json)
 
 
 if __name__ == "__main__":

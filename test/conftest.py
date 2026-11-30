@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import json
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -85,21 +86,38 @@ class FakeHttpx:
     def __init__(self, mocker) -> None:
         """Patch httpx.Client and httpx.AsyncClient to talk to this instance's table."""
         self.requests: list[httpx.Request] = []
-        self._routes: dict[str, httpx.Response] = {}
+        self._routes: dict[tuple[str | None, str], list[httpx.Response]] = {}
         self._async_client_cls = httpx.AsyncClient
         self._client_cls = httpx.Client
         self._transport = httpx.MockTransport(self._handle)
         mocker.patch.object(httpx, "AsyncClient", self._async_client)
         mocker.patch.object(httpx, "Client", self._sync_client)
 
-    def on(self, path: str, *, json_body: Any = None, text: str = "", status_code: int = 200) -> None:
-        """Register the answer for a URL path, as JSON or as plain text."""
+    def on(
+        self,
+        path: str,
+        *,
+        json_body: Any = None,
+        text: str = "",
+        status_code: int = 200,
+        method: str | None = None,
+    ) -> None:
+        """Register the answer for a URL path, as JSON or as plain text, optionally per method."""
         response = (
             httpx.Response(status_code, json=json_body)
             if json_body is not None
             else httpx.Response(status_code, text=text)
         )
-        self._routes[path] = response
+        self._routes[method, path] = [response]
+
+    def queue(self, path: str, *answers: dict[str, Any], method: str | None = None) -> None:
+        """Register a sequence of answers for a path, the last one answering every later request."""
+        self._routes[method, path] = [
+            httpx.Response(answer.get("status_code", 200), json=answer["json_body"])
+            if "json_body" in answer
+            else httpx.Response(answer.get("status_code", 200), text=answer.get("text", ""))
+            for answer in answers
+        ]
 
     def paths(self) -> list[str]:
         """Return the paths of the recorded requests in call order."""
@@ -109,12 +127,22 @@ class FakeHttpx:
         """Return the percent-encoded paths of the recorded requests in call order."""
         return [request.url.raw_path.decode() for request in self.requests]
 
+    def bodies(self, method: str) -> list[Any]:
+        """Return the decoded JSON bodies of the recorded requests with this method."""
+        return [
+            json.loads(request.content) for request in self.requests if request.method == method and request.content
+        ]
+
     def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        if request.url.path not in self._routes:
+        key = (request.method, request.url.path)
+        if key not in self._routes:
+            key = (None, request.url.path)
+        answers = self._routes.get(key)
+        if answers is None:
             msg = f"unexpected httpx request: {request.method} {request.url.path}"
             raise AssertionError(msg)
-        return self._routes[request.url.path]
+        return answers.pop(0) if len(answers) > 1 else answers[0]
 
     def _async_client(self, **kwargs: Any) -> httpx.AsyncClient:
         return self._async_client_cls(transport=self._transport, **kwargs)

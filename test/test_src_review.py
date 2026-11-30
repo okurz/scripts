@@ -1,13 +1,15 @@
 """Tests for src-review: queue selection, snapshots, the rule table and corpus replay."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from typer.testing import CliRunner
+
+import gitea_client
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "test" / "fixtures" / "src-review"
@@ -626,11 +628,25 @@ def test_report_prints_json_with_the_orgs(sut, capsys):
     }
 
 
-def test_cli_refuses_to_run_without_dry_run(sut):
+def test_cli_refuses_to_run_without_a_mode(sut):
     result = CliRunner().invoke(sut.app, [])
 
     assert result.exit_code == 2
-    assert "error: --dry-run is the only implemented mode" in result.output
+    assert "error: pass --dry-run, --approve, --merge or --check-token" in result.output
+
+
+def test_cli_refuses_dry_run_together_with_approve(sut):
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--approve"])
+
+    assert result.exit_code == 2
+    assert "error: --dry-run cannot be combined with --approve or --merge" in result.output
+
+
+def test_cli_refuses_approve_on_a_replay(sut, tmp_path):
+    result = CliRunner().invoke(sut.app, ["--approve", "--input", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "error: --input replays without a client" in result.output
 
 
 def test_cli_refuses_filters_together_with_input(sut, tmp_path):
@@ -695,3 +711,395 @@ def test_cli_snapshots_the_search_queue(sut, fake_httpx, mocker):
             "facts": {"head_sha": "8da7656", "build_url": "", "version": "", "cpan_version": ""},
         }
     ]
+
+
+REVIEWS = f"/api/v1/repos/{REPO}/pulls/1/reviews"
+MERGE = f"/api/v1/repos/{REPO}/pulls/1/merge"
+PULL = f"/api/v1/repos/{REPO}/pulls/1"
+
+
+def last_state(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+
+
+def merge_decision(sut, good) -> Any:
+    decision = sut.decide(good, sut.Policy(), sut.Context(now=NOW))
+
+    assert decision.action == "merge"
+    return decision
+
+
+def make_run(sut, client, tmp_path, *, merge: bool = True, ledger: dict | None = None) -> Any:
+    return sut.Run(
+        client=client,
+        policy=sut.Policy(),
+        ledger_path=tmp_path / "decisions.jsonl",
+        ledger={} if ledger is None else ledger,
+        now=NOW,
+        approve=True,
+        merge=merge,
+    )
+
+
+def register_approval(fake_httpx, head: str, *, visible: bool = True, status_code: int = 200) -> None:
+    fake_httpx.on(REVIEWS, json_body={"id": 7}, status_code=status_code, method="POST")
+    reviews = [{"user": {"login": "okurz"}, "state": "APPROVED", "commit_id": head}] if visible else []
+    fake_httpx.on(REVIEWS, json_body=reviews, method="GET")
+
+
+def register_merge(
+    fake_httpx, head: str, *, status_code: int = 200, merged: bool = True, new_head: str | None = None
+) -> None:
+    fake_httpx.on(MERGE, json_body={"merged": merged}, status_code=status_code, method="POST")
+    fake_httpx.on(PULL, json_body={"merged": merged, "head": {"sha": new_head or head}}, method="GET")
+
+
+def merge_state(*, head: str = HEAD, **overrides: Any) -> dict:
+    state = {
+        "repo": REPO,
+        "pull": 1,
+        "head_sha": head,
+        "package": "perl-Data-Dump",
+        "merged_at": NOW.isoformat(),
+        "merged_sha": head,
+    }
+    state.update(overrides)
+    return state
+
+
+def test_approval_body_names_the_marker_and_the_passed_rules(sut):
+    facts = {"head_sha": HEAD, "build_url": BUILD_URL, "version": "1.280.0", "cpan_version": "1.28"}
+
+    body = sut.approval_body(f"{REPO}!1", facts)
+
+    assert body.splitlines()[0] == (
+        f"Automated trivial-update approval by src-review — rules G1-G11 passed, build {BUILD_URL}."
+    )
+    assert "- version: 1.280.0 (cpan version 1.28)" in body
+    assert f"- pull request: {REPO}!1 at {HEAD}" in body
+    assert body.splitlines()[-1] == f"- rules passed: {', '.join(name for name, _rule in sut.RULES)}"
+
+
+def test_apply_posts_the_approval_then_the_merge_and_records_the_ledger(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    register_merge(fake_httpx, head)
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = make_run(sut, client, tmp_path)
+        outcome = run.apply(good, merge_decision(sut, good))
+
+    assert (outcome.action, outcome.reasons) == ("merge", ())
+    assert fake_httpx.paths() == [REVIEWS, REVIEWS, MERGE, PULL]
+    approval, merge = fake_httpx.bodies("POST")
+    assert approval["event"] == "APPROVED"
+    assert approval["commit_id"] == head
+    assert approval["body"].startswith("Automated trivial-update approval by src-review")
+    assert merge == {"Do": "fast-forward-only", "head_commit_id": head, "delete_branch_after_merge": False}
+    state = last_state(tmp_path / "decisions.jsonl")
+    assert state["approved_at"] == NOW.isoformat()
+    assert state["merged_at"] == NOW.isoformat()
+    assert state["merged_sha"] == head
+    assert state["package"] == "perl-Data-Dump"
+    assert run.merged_now == 1
+    assert run.merged(good) is True
+
+
+def test_apply_approves_only_without_merging(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = make_run(sut, client, tmp_path, merge=False)
+        outcome = run.apply(good, merge_decision(sut, good))
+
+    assert (outcome.action, outcome.reasons) == ("approved", ())
+    assert fake_httpx.paths() == [REVIEWS, REVIEWS]
+    state = last_state(tmp_path / "decisions.jsonl")
+    assert state["approved_at"] == NOW.isoformat()
+    assert "merged_at" not in state
+
+
+def test_apply_does_not_approve_twice_for_one_head(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    fake_httpx.on(REVIEWS, json_body=[], method="GET")
+    register_merge(fake_httpx, head)
+    ledger = {(REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None, merged_sha=None)}
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        make_run(sut, client, tmp_path, ledger=ledger).apply(good, merge_decision(sut, good))
+
+    assert fake_httpx.bodies("POST") == [
+        {"Do": "fast-forward-only", "head_commit_id": head, "delete_branch_after_merge": False}
+    ]
+
+
+def test_apply_escalates_an_approval_that_is_not_visible(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head, visible=False)
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: the approval is not visible on the head",)
+    assert fake_httpx.paths() == [REVIEWS, REVIEWS]
+
+
+def test_apply_escalates_a_throttled_approval(sut, good, fake_httpx, tmp_path, mocker):
+    mocker.patch.object(gitea_client, "time", mocker.Mock())
+    fake_httpx.on(REVIEWS, json_body={"message": "forbidden"}, status_code=403, method="POST")
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == (f"apply: POST {REVIEWS}: still throttled after {gitea_client.MAX_RETRIES} attempts",)
+
+
+def test_apply_escalates_a_rejected_merge_with_the_api_error(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    fake_httpx.on(MERGE, json_body={"message": "head out of date"}, status_code=405, method="POST")
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.action == "escalate"
+    assert outcome.reasons[0].startswith(f"apply: POST {MERGE} -> 405:")
+    state = last_state(tmp_path / "decisions.jsonl")
+    assert state["merge_attempts"] == 1
+    assert "405" in state["error"]
+
+
+def test_apply_verifies_the_re_read_shows_the_merge(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    register_merge(fake_httpx, head, merged=False)
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: the pull request is not merged after the merge call",)
+
+
+def test_apply_verifies_the_head_did_not_move_during_the_merge(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    register_merge(fake_httpx, head, new_head="deadbeef")
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: the head moved to deadbeef during the merge",)
+
+
+def test_apply_retries_a_failed_merge_once_for_the_same_head(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_merge(fake_httpx, head, status_code=405)
+    ledger = {(REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None, merge_attempts=1)}
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path, ledger=ledger).apply(good, merge_decision(sut, good))
+
+    assert fake_httpx.bodies("POST") == [
+        {"Do": "fast-forward-only", "head_commit_id": head, "delete_branch_after_merge": False}
+    ]
+    assert outcome.action == "escalate"
+    assert last_state(tmp_path / "decisions.jsonl")["merge_attempts"] == 2
+
+
+def test_apply_gives_up_after_two_merge_attempts(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    ledger = {
+        (REPO, 1, head): merge_state(
+            head=head, approved_at=NOW.isoformat(), merged_at=None, merge_attempts=2, error="405: still throttled"
+        )
+    }
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        outcome = make_run(sut, client, tmp_path, ledger=ledger).apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: giving up after 2 merge attempts: 405: still throttled",)
+    assert fake_httpx.paths() == []
+
+
+def test_apply_respects_the_daily_merge_cap(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    ledger = {
+        (REPO, number, head): merge_state(head=head, pull=number, approved_at=NOW.isoformat()) for number in (2, 3, 4)
+    }
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = make_run(sut, client, tmp_path)
+        run.ledger.update(ledger)
+        outcome = run.apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: 3 merges per day reached",)
+    assert MERGE not in fake_httpx.paths()
+
+
+def test_apply_respects_the_run_merge_cap(sut, good, fake_httpx, tmp_path):
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = make_run(sut, client, tmp_path)
+        run.merged_now = 10
+        outcome = run.apply(good, merge_decision(sut, good))
+
+    assert outcome.reasons == ("apply: --limit of 10 merges per run reached",)
+
+
+def test_ledger_round_trip_keeps_the_newest_row_and_counts_today(sut, tmp_path):
+    path = tmp_path / "state" / "decisions.jsonl"
+    yesterday = (NOW - timedelta(days=1)).isoformat()
+    sut.append_ledger(path, merge_state(pull=1, merged_at=yesterday))
+    sut.append_ledger(path, merge_state(pull=2))
+    path.write_text(path.read_text() + "\n" + json.dumps(merge_state(pull=2, witness="picked-up")) + "\n")
+
+    ledger = sut.load_ledger(path)
+
+    assert sorted(state["pull"] for state in ledger.values()) == [1, 2]
+    assert ledger[REPO, 2, HEAD]["witness"] == "picked-up"
+    assert sut.merges_today(ledger, NOW) == 1
+
+
+def test_load_ledger_without_a_file_is_empty(sut, tmp_path):
+    assert sut.load_ledger(tmp_path / "absent.jsonl") == {}
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode", "expected"),
+    [
+        (f"<scmsync>https://src.opensuse.org/perl/perl-Data-Dump#{HEAD}</scmsync>", 0, "picked-up"),
+        ("<scmsync>https://src.opensuse.org/perl/perl-Data-Dump#deadbeef</scmsync>", 0, "unverified"),
+        ("<package name='perl-Data-Dump'/>", 0, "unverified"),
+        ("", 1, "unverified"),
+    ],
+)
+def test_witness_verdict_reads_the_scmsync_of_one_package(sut, fake_subprocess, stdout, returncode, expected):
+    fake_subprocess.on(["osc", "meta", "pkg"], stdout=stdout, returncode=returncode)
+
+    assert sut.witness_verdict("perl-Data-Dump", HEAD) == expected
+    assert fake_subprocess.commands(["osc"]) == [["osc", "meta", "pkg", "devel:languages:perl", "perl-Data-Dump"]]
+
+
+def test_witness_due_records_the_verdict_of_a_merge_older_than_the_delay(sut, fake_subprocess, tmp_path):
+    path = tmp_path / "decisions.jsonl"
+    head = HEAD
+    ledger = {(REPO, 1, head): merge_state(head=head, merged_at=(NOW - timedelta(minutes=31)).isoformat())}
+    fake_subprocess.on(["osc", "meta", "pkg"], stdout=f"<scmsync>#{head}</scmsync>")
+
+    witnessed = sut.witness_due(path, ledger, NOW)
+
+    assert [state["witness"] for state in witnessed] == ["picked-up"]
+    assert ledger[REPO, 1, head]["witness"] == "picked-up"
+    assert json.loads(path.read_text())["witnessed_at"] == NOW.isoformat()
+
+
+def test_witness_due_waits_for_the_delay_and_skips_witnessed_merges(sut, fake_subprocess, tmp_path):
+    ledger = {
+        (REPO, 1, HEAD): merge_state(head=HEAD, merged_at=(NOW - timedelta(minutes=5)).isoformat()),
+        (REPO, 2, HEAD): merge_state(pull=2, head=HEAD, witness="picked-up"),
+    }
+
+    assert sut.witness_due(tmp_path / "decisions.jsonl", ledger, NOW) == []
+    assert fake_subprocess.commands(["osc"]) == []
+
+
+def test_digest_section_lists_every_action_and_the_witness(sut):
+    rows = [
+        sut.Row(f"{REPO}!1", "merge", facts={"version": "1.280.0", "build_url": BUILD_URL}),
+        sut.Row("perl/a!2", "approved"),
+        sut.Row("perl/b!3", "escalate", ("G6 spec delta: unexpected spec key BuildRequires",)),
+        sut.Row("perl/c!4", "skip", ("skipped: WIP",)),
+        sut.Row("perl/d!5", "merge"),
+    ]
+
+    section = sut.digest_section(rows, [{"repo": "perl", "pull": 6, "witness": "picked-up"}], NOW)
+
+    assert section.splitlines() == [
+        "## 2026-11-30T12:00:00+00:00 src-review",
+        "",
+        f"- merge: {REPO}!1 1.280.0 — build {BUILD_URL}",
+        "- merge: perl/d!5",
+        "- approved: perl/a!2",
+        "- escalate: perl/b!3 — G6 spec delta: unexpected spec key BuildRequires",
+        "- skip: perl/c!4 — skipped: WIP",
+        "- witness: perl!6 picked-up",
+    ]
+
+
+def test_append_digest_creates_the_file_and_appends(sut, tmp_path):
+    path = tmp_path / "cache" / "digest.md"
+
+    sut.append_digest(path, "first\n")
+    sut.append_digest(path, "second\n")
+
+    assert path.read_text() == "first\nsecond\n"
+
+
+def test_cli_merges_a_green_pull_and_records_ledger_and_digest(sut, good, fake_httpx, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    register_merge(fake_httpx, head)
+    ledger, digest = tmp_path / "decisions.jsonl", tmp_path / "digest.md"
+
+    result = CliRunner().invoke(sut.app, ["--merge", "--ledger", str(ledger), "--digest", "--digest-file", str(digest)])
+
+    assert result.exit_code == 0
+    assert result.output == f"merge {REPO}!1\n"
+    assert last_state(ledger)["merged_sha"] == head
+    assert digest.read_text().splitlines()[0].endswith("src-review")
+    assert f"- merge: {REPO}!1 1.280.0 — build {BUILD_URL}" in digest.read_text()
+
+
+def test_cli_is_a_noop_for_a_head_the_ledger_already_merged(sut, good, fake_httpx, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    ledger = tmp_path / "decisions.jsonl"
+    sut.append_ledger(ledger, merge_state(head=good["meta"]["head_sha"], approved_at=NOW.isoformat()))
+
+    result = CliRunner().invoke(sut.app, ["--merge", "--ledger", str(ledger)])
+
+    assert result.exit_code == 0
+    assert not result.output
+    assert fake_httpx.paths() == []
+
+
+def test_cli_approves_only(sut, good, fake_httpx, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    register_approval(fake_httpx, good["meta"]["head_sha"])
+
+    result = CliRunner().invoke(sut.app, ["--approve", "--ledger", str(tmp_path / "decisions.jsonl")])
+
+    assert result.exit_code == 0
+    assert result.output == f"approved {REPO}!1\n"
+
+
+def test_cli_check_token_reports_the_permissions(sut, good, fake_httpx, mocker):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    fake_httpx.on("/api/v1/user", json_body={"login": "okurz"})
+    fake_httpx.on(f"/api/v1/repos/{REPO}", json_body={"permissions": {"admin": False, "push": True, "pull": True}})
+
+    result = CliRunner().invoke(sut.app, ["--check-token"])
+
+    assert result.exit_code == 0
+    assert "acting as okurz on https://src.opensuse.org" in result.output
+    assert f"{REPO}: admin=False push=True pull=True" in result.output
+
+
+def test_cli_check_token_fails_without_push(sut, good, fake_httpx, mocker):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    fake_httpx.on("/api/v1/user", json_body={"login": "okurz"})
+    fake_httpx.on(f"/api/v1/repos/{REPO}", json_body={"permissions": {"admin": False, "push": False, "pull": True}})
+
+    result = CliRunner().invoke(sut.app, ["--check-token"])
+
+    assert result.exit_code == 3
+    assert "error: the token cannot push to 1 repo(s)" in result.output
