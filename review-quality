@@ -122,7 +122,11 @@ def read_dict(path: Path) -> dict[str, Any]:
 
 
 def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
-    """Return the deterministic metrics of one arm, one entry per sample PR."""
+    """Return the deterministic metrics of one arm, one entry per sample PR.
+
+    A host session prints the verdict line into its log; a handed-over session only writes it into
+    ``gate.json``, so the log line alone would score every guarded run as having no verdict.
+    """
     metrics: dict[str, dict[str, Any]] = {}
     for spec in prs:
         repo, number = split_pr(spec)
@@ -136,7 +140,7 @@ def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
         body = gate.get("body") or draft
         blocking = len([m for m in re.finditer(r"(?i)\bblocking\b", body) if not body[: m.start()].endswith("non-")])
         metrics[spec] = {
-            "verdict": verdict.group(1) if verdict else "",
+            "verdict": verdict.group(1) if verdict else gate.get("event") or "",
             "skipped": SKIPPED in text,
             "inline": len(read_list(handover / "inline.json")),
             "replies": len(read_list(handover / "replies.json")),

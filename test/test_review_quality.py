@@ -108,6 +108,16 @@ def test_arm_metrics_counts_only_positive_blocking_labels(sut, tmp_path):
     assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["blocking"] == 1
 
 
+def test_arm_metrics_reads_the_verdict_of_a_handover_session_from_the_gate(sut, tmp_path):
+    write_arm(tmp_path, "a/b#1", verdict="", gate={"ok": True, "event": "COMMENT", "body": "", "injection": []})
+    assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["verdict"] == "COMMENT"
+
+
+def test_arm_metrics_prefers_the_verdict_line_of_a_host_session(sut, tmp_path):
+    write_arm(tmp_path, "a/b#1", verdict="APPROVE", gate={"ok": True, "event": "COMMENT", "body": "", "injection": []})
+    assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["verdict"] == "APPROVE"
+
+
 def test_arm_metrics_reports_a_skipped_session_without_a_handover(sut, tmp_path):
     write_arm(tmp_path, "a/b#1", skipped=True)
     metrics = sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]
