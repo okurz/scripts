@@ -289,6 +289,18 @@ def test_judge_refuses_an_answer_without_json(sut, tmp_path, mocker):
         sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md", sleep=lambda _s: None)
 
 
+def test_run_judge_skips_a_pair_where_one_arm_drafted_nothing(sut, tmp_path, mocker, capsys):
+    arms = {
+        "baseline": {"a/b#1": arm_result(body="base"), "a/b#2": arm_result(body="")},
+        "guarded": {"a/b#1": arm_result(body="guard"), "a/b#2": arm_result(body="guard")},
+    }
+    mocker.patch.object(sut, "judge_payload", side_effect=lambda _repo, _number, drafts: json.dumps(drafts))
+    mocker.patch.object(sut, "judge", return_value={"prefer": "tie"})
+    paired = sut.run_judge(["a/b#1", "a/b#2"], arms, tmp_path, judge_model="m", prompt=Path("/tmp/p.md"))
+    assert [pair["pr"] for pair in paired] == ["a/b#1"]
+    assert "not judged (one arm drafted nothing): a/b#2" in capsys.readouterr().err
+
+
 def test_run_judge_blinds_both_arms_and_asks_twice(sut, mocker):
     arms = {"baseline": {"a/b#1": arm_result(body="base")}, "guarded": {"a/b#1": arm_result(body="guard")}}
     mocker.patch.object(sut, "judge_payload", side_effect=lambda _repo, _number, drafts: json.dumps(drafts))

@@ -312,12 +312,19 @@ def run_judge(
     judge_model: str,
     prompt: Path,
 ) -> list[dict[str, Any]]:
-    """Judge every PR ``JUDGE_VOTES`` times, with the arms blinded behind A and B."""
+    """Judge every comparable PR ``JUDGE_VOTES`` times, with the arms blinded behind A and B.
+
+    A pair where one arm drafted nothing cannot be judged: an empty draft loses every preference and
+    "misses" every finding, which measures the skip and not the workflow.
+    """
     rng = random.Random(len(prs))
     paired: list[dict[str, Any]] = []
     for spec in prs:
-        repo, number = split_pr(spec)
         drafts = {arm: arms[arm][spec]["body"] for arm in ARMS}
+        if not all(drafts[arm].strip() for arm in ARMS):
+            print(f"not judged (one arm drafted nothing): {spec}", file=sys.stderr)
+            continue
+        repo, number = split_pr(spec)
         answers = []
         for vote in range(1, JUDGE_VOTES + 1):
             first = list(ARMS) if rng.random() < FAIR_COIN else list(reversed(ARMS))
@@ -430,7 +437,7 @@ def write_report(
         f"- Reviewer model: `{model}`",
         f"- Judge model: `{judge_model}` (reads the diff, the threads and two blinded drafts)",
         f"- Command revision: `{git_revision()}`",
-        f"- Sample: {len(entries)} PRs, {len(dropped)} dropped because the head moved",
+        f"- Sample: {len(entries)} PRs, {len(dropped)} dropped (head moved or the target closed)",
         f"- Session timeout: {timeout:.0f} s per session in both arms",
         f"- Arms: {'reused from the earlier run in this directory' if reused else 'run here, wall time below'}",
         *([f"- Arms revision: `{arms_rev}` (HEAD when the arm sessions ran)"] if reused and arms_rev else []),
