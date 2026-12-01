@@ -769,11 +769,17 @@ def test_report_prints_json_with_the_orgs(sut, capsys):
     }
 
 
+def merged_today(**overrides: Any) -> dict:
+    """Return a ledger row stamped an hour after midnight UTC today, so the daily cap counts it."""
+    midnight = datetime.now(tz=UTC).replace(hour=1, minute=0, second=0, microsecond=0)
+    return merge_state(merged_at=midnight.isoformat(), **overrides)
+
+
 def test_cli_dry_run_reports_the_daily_cap_from_the_ledger(sut, good, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     mocker.patch.object(sut, "fetch_pulls", return_value=[good])
     ledger = tmp_path / "decisions.jsonl"
-    ledger.write_text("\n".join(json.dumps(merge_state(pull=number)) for number in (2, 3, 4)) + "\n")
+    ledger.write_text("\n".join(json.dumps(merged_today(pull=number)) for number in (2, 3, 4)) + "\n")
 
     result = CliRunner().invoke(sut.app, ["--dry-run", "--ledger", str(ledger), "--max-merges-per-day", "3"])
 
