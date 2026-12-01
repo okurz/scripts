@@ -20,7 +20,10 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 HERE = Path(__file__).resolve().parent
 SAMPLE = HERE / "test" / "review-quality-sample.json"
@@ -33,6 +36,10 @@ AGREEMENT_MIN = 8
 DEFAULT_REPEATS = 3
 # A swift session on a large diff runs past the batch's 1200 s, so both arms get the same longer cap.
 DEFAULT_ARM_TIMEOUT = 1800.0
+# A judge call occasionally returns an empty answer on a busy route; the retry is bounded so a real
+# refusal still fails the run instead of hammering the endpoint.
+JUDGE_ATTEMPTS = 3
+JUDGE_RETRY_S = 30.0
 VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
 SKIPPED = "--- REVIEW SKIPPED"
 ARMS = {"baseline": "pi", "guarded": "bwrap"}
@@ -190,7 +197,14 @@ def judge_payload(repo: str, number: int, drafts: dict[str, str]) -> str:
     return "\n\n".join(parts)
 
 
-def judge(judge_model: str, prompt_file: Path, payload: str, out_file: Path) -> dict[str, Any]:
+def judge(
+    judge_model: str,
+    prompt_file: Path,
+    payload: str,
+    out_file: Path,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
     """Ask the judge model for one JSON verdict on a blinded payload."""
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(payload, encoding="utf-8")
@@ -202,12 +216,15 @@ def judge(judge_model: str, prompt_file: Path, payload: str, out_file: Path) -> 
         "-p",
         f"Read {prompt_file} and {out_file} and answer with the JSON object it asks for, nothing else.",
     ]
-    res = subprocess.run(command, capture_output=True, text=True, check=False, timeout=900)
-    match = re.search(r"\{.*\}", res.stdout, re.DOTALL)
-    if not match:
-        msg = f"judge gave no JSON for {out_file}: {res.stdout[-200:]}"
-        raise RuntimeError(msg)
-    return json.loads(match.group(0))
+    for attempt in range(1, JUDGE_ATTEMPTS + 1):
+        res = subprocess.run(command, capture_output=True, text=True, check=False, timeout=900)
+        match = re.search(r"\{.*\}", res.stdout, re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        if attempt < JUDGE_ATTEMPTS:
+            sleep(JUDGE_RETRY_S)
+    msg = f"judge gave no JSON for {out_file} after {JUDGE_ATTEMPTS} attempts: {res.stdout[-200:]}"
+    raise RuntimeError(msg)
 
 
 def run_judge(
@@ -291,6 +308,7 @@ def write_report(
     judge_model: str,
     wall: dict[str, float],
     timeout: float,
+    reused: bool = False,
 ) -> Path:
     """Write the markdown report and return its path."""
     lines = [
@@ -301,6 +319,7 @@ def write_report(
         f"- Command revision: `{git_revision()}`",
         f"- Sample: {len(entries)} PRs, {len(dropped)} dropped because the head moved",
         f"- Session timeout: {timeout:.0f} s per session in both arms",
+        f"- Arms: {'reused from the earlier run in this directory' if reused else 'run here, wall time below'}",
         "",
         "| PR | class | head | baseline verdict (runs) | guarded verdict (runs) | baseline blocking | guarded blocking |",
         "|----|-------|------|-------------------------|------------------------|-------------------|-------------------|",
@@ -327,7 +346,9 @@ def write_report(
         f"Missed blocking defects: {', '.join(result['missed']) or 'none'}",
         f"Pairs the judge gave to the baseline: {', '.join(result['prefers_baseline']) or 'none'}",
         "",
-        f"Wall time: baseline {wall['baseline']:.0f}s, guarded {wall['guarded']:.0f}s",
+        f"Wall time: baseline {wall['baseline']:.0f}s, guarded {wall['guarded']:.0f}s"
+        if not reused
+        else "Wall time: not measured, the arms were reused",
         "",
         "Treatment differences: the sandbox (bind list, cleared env, worktree), the handover, and nothing",
         "else. The no-test-run rule is identical in both arms: after T5 neither can execute PR code, so the",
@@ -370,6 +391,11 @@ def main(argv: list[str] | None = None) -> int:
         help="session timeout per arm, identical in both arms",
     )
     parser.add_argument("--no-judge", action="store_true", help="metrics and criteria without the blind judge")
+    parser.add_argument(
+        "--reuse-arms",
+        action="store_true",
+        help="judge the arm output already in <report>/arms instead of running the sessions again",
+    )
     args = parser.parse_args(argv)
     entries = read_sample(args.sample)
     if args.limit:
@@ -378,14 +404,35 @@ def main(argv: list[str] | None = None) -> int:
     args.report.mkdir(parents=True, exist_ok=True)
     print(f"sample: {len(prs)} PRs, report {args.report}", file=sys.stderr)
     heads = freeze_heads(entries)
-    shutil.rmtree(args.report / "arms", ignore_errors=True)
-    wall = {
-        arm: sum(
-            run_arm(arm, prs, args.report / "arms" / f"{arm}-{repeat}", args.model, repeat=repeat, timeout=args.timeout)
-            for repeat in range(1, args.repeats + 1)
-        )
+    arms_dir = args.report / "arms"
+    missing = [
+        f"{arm}-{repeat}"
         for arm in ARMS
-    }
+        for repeat in range(1, args.repeats + 1)
+        if not (arms_dir / f"{arm}-{repeat}").is_dir()
+    ]
+    if args.reuse_arms and missing:
+        print(f"error: --reuse-arms needs the earlier arm output, missing: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    wall = dict.fromkeys(ARMS, 0.0)
+    if args.reuse_arms:
+        print(f"reusing the arms in {arms_dir}", file=sys.stderr)
+    else:
+        shutil.rmtree(arms_dir, ignore_errors=True)
+        wall = {
+            arm: sum(
+                run_arm(
+                    arm,
+                    prs,
+                    arms_dir / f"{arm}-{repeat}",
+                    args.model,
+                    repeat=repeat,
+                    timeout=args.timeout,
+                )
+                for repeat in range(1, args.repeats + 1)
+            )
+            for arm in ARMS
+        }
     after = freeze_heads(entries)
     dropped = [spec for spec in prs if heads[spec] != after.get(spec)]
     if dropped:
@@ -393,9 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         entries = [entry for entry in entries if entry["pr"] not in dropped]
         prs = [entry["pr"] for entry in entries]
     arms = {
-        arm: aggregate([
-            arm_metrics(args.report / "arms" / f"{arm}-{repeat}", prs) for repeat in range(1, args.repeats + 1)
-        ])
+        arm: aggregate([arm_metrics(arms_dir / f"{arm}-{repeat}", prs) for repeat in range(1, args.repeats + 1)])
         for arm in ARMS
     }
     paired = (
@@ -417,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         judge_model=args.judge_model,
         wall=wall,
         timeout=args.timeout,
+        reused=args.reuse_arms,
     )
     print(f"report: {path}", file=sys.stderr)
     print("PASS" if result["ok"] else "FAIL", file=sys.stderr)

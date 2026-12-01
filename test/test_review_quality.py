@@ -201,10 +201,22 @@ def test_judge_reads_the_json_answer(sut, tmp_path, mocker):
     assert run.call_args.args[0][:4] == ["pi", "--no-mcp", "--model", "m"]
 
 
+def test_judge_retries_an_empty_answer(sut, tmp_path, mocker):
+    run = mocker.patch.object(
+        sut.subprocess,
+        "run",
+        side_effect=[mocker.Mock(returncode=0, stdout=""), mocker.Mock(returncode=0, stdout='{"prefer": "tie"}')],
+    )
+    assert sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md", sleep=lambda _s: None) == {
+        "prefer": "tie"
+    }
+    assert run.call_count == 2
+
+
 def test_judge_refuses_an_answer_without_json(sut, tmp_path, mocker):
     mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0, stdout="I cannot"))
     with pytest.raises(RuntimeError, match="judge gave no JSON"):
-        sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md")
+        sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md", sleep=lambda _s: None)
 
 
 def test_run_judge_blinds_both_arms_and_asks_twice(sut, mocker):
@@ -326,6 +338,34 @@ def test_main_drops_a_pr_whose_head_moved(sut, tmp_path, mocker, capsys):
     assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--limit", "2"]) == 0
     assert "dropped (head moved): a/b#1" in capsys.readouterr().err
     assert "a/b#1" not in (report / "report.md").read_text(encoding="utf-8").split("## Criteria")[0].split("|----|")[1]
+
+
+def test_main_reuses_the_arms_of_an_earlier_run(sut, tmp_path, mocker, capsys):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    report = tmp_path / "report"
+    for arm in ("baseline", "guarded"):
+        write_arms(["a/b#1"])(arm, ["a/b#1"], report / "arms" / f"{arm}-1", "m", timeout=1.0)
+    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    run_arm = mocker.patch.object(sut, "run_arm")
+    assert (
+        sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--reuse-arms", "--repeats", "1"])
+        == 0
+    )
+    assert not run_arm.called
+    text = (report / "report.md").read_text(encoding="utf-8")
+    assert "reused from the earlier run" in text
+    assert "Wall time: not measured" in text
+    assert "reusing the arms in" in capsys.readouterr().err
+
+
+def test_main_refuses_to_reuse_missing_arms(sut, tmp_path, mocker, capsys):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    report = tmp_path / "report"
+    assert sut.main(["--sample", str(sample), "--report", str(report), "--reuse-arms", "--repeats", "1"]) == 2
+    assert "--reuse-arms needs the earlier arm output, missing: baseline-1, guarded-1" in capsys.readouterr().err
 
 
 def test_main_asks_the_judge_and_fails_the_gate(sut, tmp_path, mocker):
