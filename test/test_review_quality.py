@@ -317,6 +317,18 @@ def test_compare_fails_each_metric_criterion(sut, overrides, check):
     assert result["ok"] is False
 
 
+def test_compare_refuses_an_empty_sample(sut):
+    result = sut.compare([], {"baseline": {}, "guarded": {}}, [])
+    assert result["checks"]["sample_not_empty"] is False
+    assert result["ok"] is False
+
+
+def test_same_head_allows_an_abbreviated_record(sut):
+    assert sut.same_head("febff9c8", "febff9c8a0b") is True
+    assert sut.same_head("febff9c8", "0b0b0b0b") is False
+    assert sut.same_head("", "febff9c8") is False
+
+
 def test_compare_passes_a_clean_pair(sut):
     arms = {"baseline": {"a/b#1": arm_result()}, "guarded": {"a/b#1": arm_result()}}
     assert sut.compare([entry("a/b#1")], arms, [])["ok"] is True

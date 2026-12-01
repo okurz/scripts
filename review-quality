@@ -149,13 +149,20 @@ def missing_repeats(arms_dir: Path, repeats: int) -> list[str]:
     ]
 
 
+def same_head(recorded: str, current: str) -> bool:
+    """Compare two heads, allowing the abbreviation a frozen snapshot may carry."""
+    if not recorded or not current:
+        return False
+    return recorded.startswith(current) or current.startswith(recorded)
+
+
 def drop_unusable(
     entries: list[dict[str, Any]],
     before: dict[str, str],
     after: dict[str, tuple[str, str]],
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Return the sample that stays, the heads that moved and the targets the forge closed."""
-    moved = [e["pr"] for e in entries if e["pr"] in after and before[e["pr"]] != after[e["pr"]][0]]
+    moved = [e["pr"] for e in entries if e["pr"] in after and not same_head(before[e["pr"]], after[e["pr"]][0])]
     if moved:
         print(f"dropped (head moved): {', '.join(moved)}", file=sys.stderr)
     gone = [e["pr"] for e in entries if e["pr"] in after and e["pr"] not in moved and after[e["pr"]][1] != "OPEN"]
@@ -378,6 +385,8 @@ def compare(
         if not tally["choice"]:
             unresolved.append(pair["pr"])
     checks = {
+        # An empty sample passes every other criterion for the wrong reason.
+        "sample_not_empty": bool(specs),
         # The plan asks for 8 of 10; a smaller sample can only demand all of it.
         "verdict_agreement": len(agreed) >= min(AGREEMENT_MIN, len(specs)),
         "every_guarded_draft_passes_the_gate": not gate_failures,
