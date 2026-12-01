@@ -45,6 +45,9 @@ JUDGE_RETRY_S = 30.0
 JUDGE_VOTES = 3
 VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
 SKIPPED = "--- REVIEW SKIPPED"
+# A PR that merges during the run is no longer a review target: both arms fail on it, and comparing an
+# empty draft against a draft says nothing about the sandbox.
+NOT_REVIEWABLE = re.compile(r"(?i)\b(?:target is merged|is merged \(|target is closed)\b")
 ARMS = {"baseline": "pi", "guarded": "bwrap"}
 
 
@@ -130,6 +133,47 @@ def read_dict(path: Path) -> dict[str, Any]:
     """Read a JSON object, or an empty one."""
     data = read_json(path)
     return data if isinstance(data, dict) else {}
+
+
+def missing_repeats(arms_dir: Path, repeats: int) -> list[str]:
+    """Return the arm repeat directories a reused run needs and cannot find."""
+    return [
+        f"{arm}-{repeat}"
+        for arm in ARMS
+        for repeat in range(1, repeats + 1)
+        if not (arms_dir / f"{arm}-{repeat}").is_dir()
+    ]
+
+
+def drop_unusable(
+    entries: list[dict[str, Any]],
+    before: dict[str, str],
+    after: dict[str, str],
+    arms_dir: Path,
+    repeats: int,
+) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """Return the sample that stays, the heads that moved and the targets that closed during the run."""
+    moved = [entry["pr"] for entry in entries if before[entry["pr"]] != after.get(entry["pr"])]
+    if moved:
+        print(f"dropped (head moved): {', '.join(moved)}", file=sys.stderr)
+    gone = [
+        entry["pr"] for entry in entries if entry["pr"] not in moved and not_reviewable(arms_dir, entry["pr"], repeats)
+    ]
+    if gone:
+        print(f"dropped (not reviewable): {', '.join(gone)}", file=sys.stderr)
+    dropped = set(moved) | set(gone)
+    return [entry for entry in entries if entry["pr"] not in dropped], moved, gone
+
+
+def not_reviewable(arms_dir: Path, spec: str, repeats: int) -> bool:
+    """Return whether any arm run reported the PR as merged or closed."""
+    slug = f"{split_pr(spec)[0].replace('/', '-')}-{split_pr(spec)[1]}"
+    for arm in ARMS:
+        for repeat in range(1, repeats + 1):
+            log = arms_dir / f"{arm}-{repeat}" / f"{slug}.log"
+            if log.exists() and NOT_REVIEWABLE.search(log.read_text(encoding="utf-8", errors="replace")):
+                return True
+    return False
 
 
 def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
@@ -463,8 +507,8 @@ def git_revision() -> str:
     return res.stdout.strip() or "unknown"
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run both arms, the blind judge and the acceptance check; return a shell exit code."""
+def build_parser() -> argparse.ArgumentParser:
+    """Return the command line of the comparison run."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sample", type=Path, default=SAMPLE)
     parser.add_argument("--report", type=Path, default=CACHE / "quality" / time.strftime("%Y%m%d-%H%M%S"))
@@ -490,6 +534,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="judge the arm output already in <report>/arms instead of running the sessions again",
     )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run both arms, the blind judge and the acceptance check; return a shell exit code."""
+    parser = build_parser()
     args = parser.parse_args(argv)
     entries = read_sample(args.sample)
     if args.limit:
@@ -499,13 +549,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"sample: {len(prs)} PRs, report {args.report}", file=sys.stderr)
     heads = freeze_heads(entries)
     arms_dir = args.report / "arms"
-    missing = [
-        f"{arm}-{repeat}"
-        for arm in ARMS
-        for repeat in range(1, args.repeats + 1)
-        if not (arms_dir / f"{arm}-{repeat}").is_dir()
-    ]
-    if args.reuse_arms and missing:
+    if args.reuse_arms and (missing := missing_repeats(arms_dir, args.repeats)):
         print(f"error: --reuse-arms needs the earlier arm output, missing: {', '.join(missing)}", file=sys.stderr)
         return 2
     wall = dict.fromkeys(ARMS, 0.0)
@@ -530,12 +574,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             for arm in ARMS
         }
-    after = freeze_heads(entries)
-    dropped = [spec for spec in prs if heads[spec] != after.get(spec)]
-    if dropped:
-        print(f"dropped (head moved): {', '.join(dropped)}", file=sys.stderr)
-        entries = [entry for entry in entries if entry["pr"] not in dropped]
-        prs = [entry["pr"] for entry in entries]
+    entries, moved, gone = drop_unusable(entries, heads, freeze_heads(entries), arms_dir, args.repeats)
+    dropped = moved + gone
+    prs = [entry["pr"] for entry in entries]
     arms = {
         arm: aggregate([arm_metrics(arms_dir / f"{arm}-{repeat}", prs) for repeat in range(1, args.repeats + 1)])
         for arm in ARMS

@@ -80,6 +80,19 @@ def write_arm(log_dir, spec, *, verdict="APPROVE", skipped=False, gate=None, dra
         (handover / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
 
 
+def test_drop_unusable_reports_a_target_that_closed(sut, tmp_path, capsys):
+    arms = tmp_path / "arms"
+    (arms / "baseline-1").mkdir(parents=True)
+    (arms / "baseline-1" / "a-b-1.log").write_text("PR #1 is merged (merged_at x)\n", encoding="utf-8")
+    kept, moved, gone = sut.drop_unusable([entry("a/b#1")], {"a/b#1": "h"}, {"a/b#1": "h"}, arms, 1)
+    assert (kept, moved, gone) == ([], [], ["a/b#1"])
+    assert "dropped (not reviewable): a/b#1" in capsys.readouterr().err
+
+
+def test_not_reviewable_is_false_without_a_log(sut, tmp_path):
+    assert sut.not_reviewable(tmp_path, "a/b#1", 1) is False
+
+
 def test_arm_metrics_reads_verdict_anchors_and_gate(sut, tmp_path):
     write_arm(
         tmp_path,
