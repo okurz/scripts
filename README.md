@@ -139,7 +139,9 @@ edit or branch deletion — and a merged package is checked once, 30 minutes lat
 `osc meta pkg devel:languages:perl`.
 
 It runs unattended from `src-review.timer` in `~/.config/systemd/user/` (10:03 and 10:57 daily,
-`--merge --digest` wrapped in `flock`), so the digest is the review surface. Every mode reads the
+`--merge --digest` wrapped in `flock`), so the digest is the review surface. A run that could not
+post an approval or a merge it attempted exits 1, and `OnFailure=src-review-mail@src-review.service`
+mails the journal tail to okurz@suse.de; an ordinary rule escalation stays a digest line. Every mode reads the
 ledger, so a `--dry-run` reports the day's merge budget and the heads still waiting for a merge.
 
 ## Development and testing
