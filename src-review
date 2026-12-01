@@ -83,6 +83,7 @@ OBS_RESULT_ROW = re.compile(r"^ (?P<state>\S?) +(?P<repo>\S+) +(?P<arch>\S+) +\(
 OBS_SUCCEEDED = "."
 OBS_STATES = {"b": "blocked", "F": "failed", "U": "unresolvable", "s": "disabled", "d": "disabled"}
 STALE_COMMENT = "the newest build comment predates the head"
+APPLY_MARKER = "apply"
 
 
 class UnparsableError(Exception):
@@ -872,7 +873,7 @@ class Run:
         """Record the apply failure and return the escalation it becomes."""
         state["error"] = problem
         self.record(state)
-        return Decision(action=ESCALATE, reasons=(f"apply: {problem}",), facts=state["facts"])
+        return Decision(action=ESCALATE, reasons=(f"{APPLY_MARKER}: {problem}",), facts=state["facts"])
 
     def record(self, state: dict[str, Any]) -> None:
         """Append the state to the ledger file and to the in-memory map."""
@@ -1094,6 +1095,11 @@ def fetch_pulls(
     return pulls
 
 
+def automation_failures(rows: Sequence[Row]) -> list[str]:
+    """Return the pull requests whose approval or merge the tool attempted and could not complete."""
+    return [row.pull for row in rows if row.reasons and row.reasons[0].startswith(f"{APPLY_MARKER}:")]
+
+
 def report(rows: Sequence[Row], orgs: Sequence[str], *, as_json: bool) -> None:
     """Print the rows as text lines or as one JSON document."""
     if as_json:
@@ -1192,6 +1198,8 @@ def main(
     if digest:
         append_digest(digest_path.expanduser(), digest_section(rows, witnessed, now))
     report(rows, orgs_used, as_json=as_json)
+    if automation_failures(rows):
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

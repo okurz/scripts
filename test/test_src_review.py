@@ -1230,6 +1230,19 @@ def test_cli_merges_a_green_pull_and_records_ledger_and_digest(sut, good, fake_h
     assert f"- merge: {REPO}!1 1.280.0 — build {BUILD_URL}" in digest.read_text()
 
 
+def test_cli_fails_when_a_merge_it_attempted_fails(sut, good, fake_httpx, mocker, tmp_path):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    mocker.patch.object(sut, "fetch_pulls", return_value=[good])
+    head = good["meta"]["head_sha"]
+    register_approval(fake_httpx, head)
+    register_merge(fake_httpx, head, status_code=405, merged=False)
+
+    result = CliRunner().invoke(sut.app, ["--merge", "--ledger", str(tmp_path / "decisions.jsonl")])
+
+    assert result.exit_code == 1
+    assert result.output.startswith(f"escalate {REPO}!1: apply: ")
+
+
 def test_cli_is_a_noop_for_a_head_the_ledger_already_merged(sut, good, fake_httpx, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     mocker.patch.object(sut, "fetch_pulls", return_value=[good])
