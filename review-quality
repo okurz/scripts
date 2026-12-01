@@ -482,6 +482,12 @@ def write_report(
     return path
 
 
+def arms_heads(arms_dir: Path, fallback: dict[str, str]) -> dict[str, str]:
+    """Return the heads the arms ran on; a reused run must compare against those, not today's."""
+    record = arms_dir / "heads.json"
+    return json.loads(record.read_text(encoding="utf-8")) if record.exists() else fallback
+
+
 def arms_revision(arms_dir: Path) -> str:
     """Return the revision recorded when the arms ran, or an empty string before they ran here."""
     record = arms_dir / "revision.txt"
@@ -548,6 +554,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(arms_dir, ignore_errors=True)
         arms_dir.mkdir(parents=True, exist_ok=True)
         (arms_dir / "revision.txt").write_text(f"{git_revision()}\n", encoding="utf-8")
+        (arms_dir / "heads.json").write_text(json.dumps(heads, indent=0) + "\n", encoding="utf-8")
         wall = {
             arm: sum(
                 run_arm(
@@ -564,7 +571,7 @@ def main(argv: list[str] | None = None) -> int:
             for arm in ARMS
         }
     now = {entry["pr"]: pr_state(*split_pr(entry["pr"])) for entry in entries}
-    entries, moved, gone = drop_unusable(entries, heads, now)
+    entries, moved, gone = drop_unusable(entries, arms_heads(arms_dir, heads), now)
     dropped = moved + gone
     prs = [entry["pr"] for entry in entries]
     arms = {

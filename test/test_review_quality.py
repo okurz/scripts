@@ -119,6 +119,15 @@ def test_arm_metrics_counts_only_positive_blocking_labels(sut, tmp_path):
     assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["blocking"] == 1
 
 
+def test_arms_heads_prefers_the_recorded_snapshot(sut, tmp_path):
+    (tmp_path / "heads.json").write_text('{"a/b#1": "old"}', encoding="utf-8")
+    assert sut.arms_heads(tmp_path, {"a/b#1": "new"}) == {"a/b#1": "old"}
+
+
+def test_arms_heads_falls_back_to_the_live_heads(sut, tmp_path):
+    assert sut.arms_heads(tmp_path, {"a/b#1": "new"}) == {"a/b#1": "new"}
+
+
 def test_main_records_the_revision_the_arms_ran_at(sut, tmp_path, mocker):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
@@ -129,6 +138,7 @@ def test_main_records_the_revision_the_arms_ran_at(sut, tmp_path, mocker):
     report = tmp_path / "report"
     assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "1"]) == 0
     assert (report / "arms" / "revision.txt").read_text(encoding="utf-8") == "deadbee\n"
+    assert json.loads((report / "arms" / "heads.json").read_text(encoding="utf-8")) == {"a/b#1": "h1"}
 
 
 def test_arm_metrics_reads_the_verdict_of_a_handover_session_from_the_gate(sut, tmp_path):
