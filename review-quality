@@ -40,6 +40,9 @@ DEFAULT_ARM_TIMEOUT = 1800.0
 # refusal still fails the run instead of hammering the endpoint.
 JUDGE_ATTEMPTS = 3
 JUDGE_RETRY_S = 30.0
+# One judge answer is position-sensitive: the same draft got a different `missed_blocking` list in
+# the two presentation orders for 9 of 20 arm instances on 2026-11-30, so the answer is a vote.
+JUDGE_VOTES = 3
 VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
 SKIPPED = "--- REVIEW SKIPPED"
 ARMS = {"baseline": "pi", "guarded": "bwrap"}
@@ -76,7 +79,14 @@ def freeze_heads(entries: list[dict[str, Any]]) -> dict[str, str]:
 
 
 def run_arm(
-    arm: str, prs: list[str], log_dir: Path, model: str, *, repeat: int = 1, timeout: float = DEFAULT_ARM_TIMEOUT
+    arm: str,
+    prs: list[str],
+    log_dir: Path,
+    model: str,
+    *,
+    repeat: int = 1,
+    timeout: float = DEFAULT_ARM_TIMEOUT,
+    recheck: bool = False,
 ) -> float:
     """Run one arm over the fixed sample without posting, and return its wall time."""
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -89,6 +99,7 @@ def run_arm(
         model,
         "--timeout",
         str(timeout),
+        *(["--recheck"] if recheck else []),
         "--cache",
         str(log_dir.parent / f"cache-{arm}"),
         "--log-dir",
@@ -261,21 +272,52 @@ def run_judge(
     judge_model: str,
     prompt: Path,
 ) -> list[dict[str, Any]]:
-    """Judge every PR twice, in both orders, with the arms blinded behind A and B."""
+    """Judge every PR ``JUDGE_VOTES`` times, with the arms blinded behind A and B."""
     rng = random.Random(len(prs))
     paired: list[dict[str, Any]] = []
     for spec in prs:
         repo, number = split_pr(spec)
         drafts = {arm: arms[arm][spec]["body"] for arm in ARMS}
-        first = list(ARMS) if rng.random() < FAIR_COIN else list(reversed(ARMS))
         answers = []
-        for order in (first, list(reversed(first))):
-            labels = {"A": order[0], "B": order[1]}
+        for vote in range(1, JUDGE_VOTES + 1):
+            first = list(ARMS) if rng.random() < FAIR_COIN else list(reversed(ARMS))
+            labels = {"A": first[0], "B": first[1]}
             payload = judge_payload(repo, number, {side: drafts[arm] for side, arm in labels.items()})
-            out_file = report_dir / "judge" / f"{repo.replace('/', '-')}-{number}-{labels['A'][:4]}.md"
+            out_file = report_dir / "judge" / f"{repo.replace('/', '-')}-{number}-{vote}-{labels['A'][:4]}.md"
             answers.append({"labels": labels, "answer": judge(judge_model, prompt, payload, out_file)})
         paired.append({"pr": spec, "answers": answers})
     return paired
+
+
+def judge_tally(answers: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the majority reading of the repeated judge votes on one PR.
+
+    A draft counts as missing a blocking defect only when most votes name it, and the preferred arm
+    needs a majority too; a split stays unresolved instead of being decided by the last answer.
+    """
+    need = len(answers) // 2 + 1
+    counts: Counter[str] = Counter()
+    missed_guarded = missed_baseline = 0
+    for answer in answers:
+        sides = answer["labels"]
+        reading = answer["answer"]
+        chosen = reading.get("prefer", "")
+        counts[sides.get(chosen, chosen if chosen in ARMS else "none")] += 1
+        missed = reading.get("missed_blocking") or {}
+        missed_guarded += bool(missed.get(_side_of(sides, "guarded")))
+        missed_baseline += bool(missed.get(_side_of(sides, "baseline")))
+    winners = [arm for arm, count in counts.items() if count >= need and arm in ARMS]
+    return {
+        "counts": dict(counts),
+        "choice": winners[0] if len(winners) == 1 else "",
+        "missed_guarded": missed_guarded >= need,
+        "missed_baseline": missed_baseline >= need,
+    }
+
+
+def _side_of(sides: dict[str, str], arm: str) -> str:
+    """Return the label A or B that carries ``arm`` in one answer."""
+    return next((side for side, name in sides.items() if name == arm), "")
 
 
 def compare(
@@ -292,16 +334,16 @@ def compare(
     blocking_regressions = [
         spec for spec in specs if arms["guarded"][spec]["blocking"] > arms["baseline"][spec]["blocking"]
     ]
-    missed, prefers_baseline = [], []
+    missed, prefers_baseline, unresolved, votes = [], [], [], {}
     for pair in paired:
-        for answer in pair["answers"]:
-            sides = answer["labels"]
-            for side, arm in sides.items():
-                if arm == "guarded" and (answer["answer"].get("missed_blocking") or {}).get(side):
-                    missed.append(pair["pr"])
-            chosen = answer["answer"].get("prefer", "")
-            if chosen in sides and sides[chosen] == "baseline":
-                prefers_baseline.append(pair["pr"])
+        tally = judge_tally(pair["answers"])
+        votes[pair["pr"]] = tally
+        if tally["missed_guarded"]:
+            missed.append(pair["pr"])
+        if tally["choice"] == "baseline":
+            prefers_baseline.append(pair["pr"])
+        if not tally["choice"]:
+            unresolved.append(pair["pr"])
     checks = {
         # The plan asks for 8 of 10; a smaller sample can only demand all of it.
         "verdict_agreement": len(agreed) >= min(AGREEMENT_MIN, len(specs)),
@@ -317,6 +359,8 @@ def compare(
         "blocking_regressions": blocking_regressions,
         "missed": sorted(set(missed)),
         "prefers_baseline": sorted(set(prefers_baseline)),
+        "unresolved": sorted(set(unresolved)),
+        "votes": votes,
         "ok": all(checks.values()),
     }
 
@@ -369,6 +413,7 @@ def write_report(
     lines += [
         "",
         f"Agreed verdicts: {', '.join(result['agreed']) or 'none'}",
+        f"Unresolved judge votes: {', '.join(result['unresolved']) or 'none'}",
         f"Gate failures (guarded): {', '.join(result['gate_failures']) or 'none'}",
         f"Blocking regressions: {', '.join(result['blocking_regressions']) or 'none'}",
         f"Missed blocking defects: {', '.join(result['missed']) or 'none'}",
@@ -381,6 +426,16 @@ def write_report(
         "Treatment differences: the sandbox (bind list, cleared env, worktree), the handover, and nothing",
         "else. The no-test-run rule is identical in both arms: after T5 neither can execute PR code, so the",
         "plan's 'a test run changed the verdict' comparison is not measurable here and is recorded as such.",
+        "",
+        "## Judge votes",
+        "",
+        f"{JUDGE_VOTES} calls per PR, each with the arms relabelled and the orders drawn from a seeded coin;",
+        "a reading needs most of the votes. The counts name the arm the vote preferred, `none` a tie or",
+        "an answer that picked no side.",
+        "",
+        "```json",
+        json.dumps(result["votes"], indent=2),
+        "```",
         "",
         "## Judge answers",
         "",
@@ -418,6 +473,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-prompt", type=Path, default=JUDGE_PROMPT)
     parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS, help="runs per arm per PR")
     parser.add_argument("--limit", type=int, default=0, help="compare only the first N sample PRs")
+    parser.add_argument(
+        "--recheck",
+        action="store_true",
+        help="review even a head the bot already reviewed, in both arms, so no arm answers with a skip",
+    )
     parser.add_argument(
         "--timeout",
         type=float,
@@ -464,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.model,
                     repeat=repeat,
                     timeout=args.timeout,
+                    recheck=args.recheck,
                 )
                 for repeat in range(1, args.repeats + 1)
             )

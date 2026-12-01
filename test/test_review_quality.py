@@ -173,6 +173,12 @@ def test_run_arm_passes_the_sample_and_the_runner(sut, tmp_path, mocker):
     assert (tmp_path / "guarded-1.out").exists()
 
 
+def test_run_arm_passes_recheck_to_the_batch(sut, tmp_path, mocker):
+    run = mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0))
+    sut.run_arm("baseline", ["a/b#1"], tmp_path / "logs", "m", recheck=True)
+    assert "--recheck" in run.call_args.args[0]
+
+
 def test_run_arm_takes_a_longer_session_timeout(sut, tmp_path, mocker):
     run = mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0))
     sut.run_arm("baseline", ["a/b#1"], tmp_path / "logs", "m", timeout=900.0)
@@ -294,24 +300,39 @@ def test_compare_passes_a_clean_pair(sut):
     assert sut.compare([entry("a/b#1")], arms, [])["ok"] is True
 
 
-def test_compare_reads_the_judge_answers_through_the_labels(sut):
+def answers(prefer: list[str], missed_guarded: list[bool]) -> list[dict]:
+    """Return one judge answer per vote, with the arms relabelled as the blinding would."""
+    built = []
+    for index, (choice, missed) in enumerate(zip(prefer, missed_guarded, strict=True)):
+        sides = {"A": "baseline", "B": "guarded"} if index % 2 == 0 else {"A": "guarded", "B": "baseline"}
+        guarded_side = next(side for side, arm in sides.items() if arm == "guarded")
+        built.append({
+            "labels": sides,
+            "answer": {
+                "missed_blocking": {guarded_side: ["x"] if missed else []},
+                "prefer": choice,
+            },
+        })
+    return built
+
+
+@pytest.mark.parametrize(
+    ("prefer", "missed", "missed_fails", "prefer_fails", "unresolved"),
+    [
+        (["tie", "baseline", "baseline"], [True, True, False], True, True, False),
+        (["guarded", "guarded", "baseline"], [False, False, False], False, False, False),
+        (["tie", "tie", "tie"], [True, True, True], True, False, True),
+        (["guarded", "guarded", "guarded"], [False, True, False], False, False, False),
+    ],
+)
+def test_compare_reads_the_judge_votes_by_majority(sut, prefer, missed, missed_fails, prefer_fails, unresolved):
     arms = {"baseline": {"a/b#1": arm_result()}, "guarded": {"a/b#1": arm_result()}}
-    missed = {
-        "pr": "a/b#1",
-        "answers": [
-            {
-                "labels": {"A": "baseline", "B": "guarded"},
-                "answer": {"missed_blocking": {"A": [], "B": ["x"]}, "prefer": "tie"},
-            },
-            {
-                "labels": {"A": "guarded", "B": "baseline"},
-                "answer": {"missed_blocking": {"A": [], "B": []}, "prefer": "B"},
-            },
-        ],
-    }
-    result = sut.compare([entry("a/b#1")], arms, [missed])
-    assert result["checks"]["no_missed_blocking_defect_in_the_guarded_draft"] is False
-    assert result["prefers_baseline"] == ["a/b#1"]
+    pair = {"pr": "a/b#1", "answers": answers(prefer, missed)}
+    result = sut.compare([entry("a/b#1")], arms, [pair])
+    assert result["checks"]["no_missed_blocking_defect_in_the_guarded_draft"] is not missed_fails
+    assert result["checks"]["no_pair_where_the_judge_prefers_the_baseline"] is not prefer_fails
+    assert result["unresolved"] == (["a/b#1"] if unresolved else [])
+    assert result["votes"]["a/b#1"]["counts"]
 
 
 def test_write_report_names_the_models_and_the_criteria(sut, tmp_path):
@@ -347,9 +368,19 @@ def test_git_revision_reads_the_scripts_repository(sut, mocker):
 def write_arms(specs):
     """Return a run_arm replacement that writes the artifacts of one arm."""
 
-    def run(_arm: str, _prs: list[str], log_dir: Path, _model: str, *, repeat: int = 1, timeout: float = 0.0) -> float:
+    def run(
+        _arm: str,
+        _prs: list[str],
+        log_dir: Path,
+        _model: str,
+        *,
+        repeat: int = 1,
+        timeout: float = 0.0,
+        recheck: bool = False,
+    ) -> float:
         assert repeat >= 1
         assert timeout > 0
+        assert isinstance(recheck, bool)
         for spec in specs:
             write_arm(log_dir, spec, gate={"ok": True, "body": "", "injection": []})
         return 1.0
@@ -363,8 +394,11 @@ def test_main_runs_both_arms_without_the_judge(sut, tmp_path, mocker):
     mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
     run_arm = mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
     report = tmp_path / "report"
-    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "2"]) == 0
+    assert (
+        sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "2", "--recheck"]) == 0
+    )
     assert run_arm.call_count == 4
+    assert all(call.kwargs["recheck"] for call in run_arm.call_args_list)
     assert (report / "report.md").exists()
     assert json.loads((report / "metrics.json").read_text(encoding="utf-8"))["result"]["ok"] is True
 
