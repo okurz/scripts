@@ -20,7 +20,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -197,6 +197,26 @@ def judge_payload(repo: str, number: int, drafts: dict[str, str]) -> str:
     return "\n\n".join(parts)
 
 
+def json_objects(text: str) -> list[dict[str, Any]]:
+    """Return every JSON object in ``text``, in the order the model wrote them.
+
+    The answer is prose around one object, so a regex would either stop at the first closing brace
+    inside a quoted draft or swallow a brace the model quoted from the diff; ``raw_decode`` reads the
+    object from each opening brace and the quoted text is skipped as part of it.
+    """
+    found: list[dict[str, Any]] = []
+    index = 0
+    while (start := text.find("{", index)) >= 0:
+        try:
+            value, end = json.JSONDecoder().raw_decode(text, start)
+        except ValueError:
+            index = start + 1
+            continue
+        found.append(cast("dict[str, Any]", value))
+        index = end
+    return found
+
+
 def judge(
     judge_model: str,
     prompt_file: Path,
@@ -218,9 +238,9 @@ def judge(
     ]
     for attempt in range(1, JUDGE_ATTEMPTS + 1):
         res = subprocess.run(command, capture_output=True, text=True, check=False, timeout=900)
-        match = re.search(r"\{.*\}", res.stdout, re.DOTALL)
-        if match:
-            return json.loads(match.group(0))
+        objects = json_objects(res.stdout)
+        if objects:
+            return objects[-1]
         if attempt < JUDGE_ATTEMPTS:
             sleep(JUDGE_RETRY_S)
     msg = f"judge gave no JSON for {out_file} after {JUDGE_ATTEMPTS} attempts: {res.stdout[-200:]}"

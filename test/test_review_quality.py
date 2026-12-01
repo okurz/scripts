@@ -201,6 +201,20 @@ def test_judge_reads_the_json_answer(sut, tmp_path, mocker):
     assert run.call_args.args[0][:4] == ["pi", "--no-mcp", "--model", "m"]
 
 
+def test_judge_ignores_a_brace_the_model_quoted(sut, tmp_path, mocker):
+    answer = 'The draft says `if depth: {` and then answers.\n```json\n{"prefer": "B", "why": "tighter"}\n```'
+    mocker.patch.object(sut.subprocess, "run", return_value=mocker.Mock(returncode=0, stdout=answer))
+    assert sut.judge("m", tmp_path / "prompt.md", "payload", tmp_path / "x.md") == {
+        "prefer": "B",
+        "why": "tighter",
+    }
+
+
+def test_json_objects_keeps_the_last_parsable_object(sut):
+    text = 'a {broken and {"ok": 1} then {"ok": 2} tail'
+    assert sut.json_objects(text) == [{"ok": 1}, {"ok": 2}]
+
+
 def test_judge_retries_an_empty_answer(sut, tmp_path, mocker):
     run = mocker.patch.object(
         sut.subprocess,
