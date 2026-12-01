@@ -125,7 +125,8 @@ def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
     """Return the deterministic metrics of one arm, one entry per sample PR.
 
     A host session prints the verdict line into its log; a handed-over session only writes it into
-    ``gate.json``, so the log line alone would score every guarded run as having no verdict.
+    ``gate.json``, so the log line alone would score every guarded run as having no verdict. A session
+    that then decided nothing is new still carries the verdict it drafted, so the skip wins.
     """
     metrics: dict[str, dict[str, Any]] = {}
     for spec in prs:
@@ -133,15 +134,16 @@ def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
         slug = f"{repo.replace('/', '-')}-{number}"
         log = log_dir / f"{slug}.log"
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-        verdict = VERDICT.search(text)
+        skipped = SKIPPED in text
+        verdict = None if skipped else VERDICT.search(text)
         handover = log_dir / slug
         gate = read_dict(handover / "gate.json")
         draft = (handover / "draft.md").read_text(encoding="utf-8") if (handover / "draft.md").exists() else ""
         body = gate.get("body") or draft
         blocking = len([m for m in re.finditer(r"(?i)\bblocking\b", body) if not body[: m.start()].endswith("non-")])
         metrics[spec] = {
-            "verdict": verdict.group(1) if verdict else gate.get("event") or "",
-            "skipped": SKIPPED in text,
+            "verdict": "" if skipped else (verdict.group(1) if verdict else gate.get("event") or ""),
+            "skipped": skipped,
             "inline": len(read_list(handover / "inline.json")),
             "replies": len(read_list(handover / "replies.json")),
             "blocking": blocking,
@@ -333,6 +335,7 @@ def write_report(
     wall: dict[str, float],
     timeout: float,
     reused: bool = False,
+    arms_rev: str = "",
 ) -> Path:
     """Write the markdown report and return its path."""
     lines = [
@@ -344,6 +347,7 @@ def write_report(
         f"- Sample: {len(entries)} PRs, {len(dropped)} dropped because the head moved",
         f"- Session timeout: {timeout:.0f} s per session in both arms",
         f"- Arms: {'reused from the earlier run in this directory' if reused else 'run here, wall time below'}",
+        *([f"- Arms revision: `{arms_rev}` (HEAD when the arm sessions ran)"] if reused and arms_rev else []),
         "",
         "| PR | class | head | baseline verdict (runs) | guarded verdict (runs) | baseline blocking | guarded blocking |",
         "|----|-------|------|-------------------------|------------------------|-------------------|-------------------|",
@@ -388,6 +392,12 @@ def write_report(
     path = report_dir / "report.md"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+def arms_revision(arms_dir: Path) -> str:
+    """Return the revision recorded when the arms ran, or an empty string before they ran here."""
+    record = arms_dir / "revision.txt"
+    return record.read_text(encoding="utf-8").strip() if record.exists() else ""
 
 
 def git_revision() -> str:
@@ -443,6 +453,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reusing the arms in {arms_dir}", file=sys.stderr)
     else:
         shutil.rmtree(arms_dir, ignore_errors=True)
+        arms_dir.mkdir(parents=True, exist_ok=True)
+        (arms_dir / "revision.txt").write_text(f"{git_revision()}\n", encoding="utf-8")
         wall = {
             arm: sum(
                 run_arm(
@@ -487,6 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         wall=wall,
         timeout=args.timeout,
         reused=args.reuse_arms,
+        arms_rev=arms_revision(arms_dir),
     )
     print(f"report: {path}", file=sys.stderr)
     print("PASS" if result["ok"] else "FAIL", file=sys.stderr)

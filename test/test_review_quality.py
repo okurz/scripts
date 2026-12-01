@@ -108,9 +108,27 @@ def test_arm_metrics_counts_only_positive_blocking_labels(sut, tmp_path):
     assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["blocking"] == 1
 
 
+def test_main_records_the_revision_the_arms_ran_at(sut, tmp_path, mocker):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
+    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
+    mocker.patch.object(sut, "git_revision", return_value="deadbee")
+    report = tmp_path / "report"
+    assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "1"]) == 0
+    assert (report / "arms" / "revision.txt").read_text(encoding="utf-8") == "deadbee\n"
+
+
 def test_arm_metrics_reads_the_verdict_of_a_handover_session_from_the_gate(sut, tmp_path):
     write_arm(tmp_path, "a/b#1", verdict="", gate={"ok": True, "event": "COMMENT", "body": "", "injection": []})
     assert sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]["verdict"] == "COMMENT"
+
+
+def test_arm_metrics_lets_a_skip_win_over_the_drafted_verdict(sut, tmp_path):
+    write_arm(tmp_path, "a/b#1", verdict="", skipped=True, gate={"ok": True, "event": "APPROVE", "body": ""})
+    metrics = sut.arm_metrics(tmp_path, ["a/b#1"])["a/b#1"]
+    assert metrics["skipped"] is True
+    assert not metrics["verdict"]
 
 
 def test_arm_metrics_prefers_the_verdict_line_of_a_host_session(sut, tmp_path):
@@ -370,15 +388,16 @@ def test_main_reuses_the_arms_of_an_earlier_run(sut, tmp_path, mocker, capsys):
     report = tmp_path / "report"
     for arm in ("baseline", "guarded"):
         write_arms(["a/b#1"])(arm, ["a/b#1"], report / "arms" / f"{arm}-1", "m", timeout=1.0)
-    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
-    run_arm = mocker.patch.object(sut, "run_arm")
+    mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    mocker.patch.object(sut, "run_arm", side_effect=AssertionError("the arms must not rerun"))
+    (report / "arms" / "revision.txt").write_text("abc1234\n", encoding="utf-8")
     assert (
         sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--reuse-arms", "--repeats", "1"])
         == 0
     )
-    assert not run_arm.called
     text = (report / "report.md").read_text(encoding="utf-8")
     assert "reused from the earlier run" in text
+    assert "- Arms revision: `abc1234`" in text
     assert "Wall time: not measured" in text
     assert "reusing the arms in" in capsys.readouterr().err
 
