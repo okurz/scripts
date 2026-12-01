@@ -45,9 +45,6 @@ JUDGE_RETRY_S = 30.0
 JUDGE_VOTES = 3
 VERDICT = re.compile(r"^--- DRAFT REVIEW \(.*?, ([A-Z_]+), reviewer .*\) ---$", re.MULTILINE)
 SKIPPED = "--- REVIEW SKIPPED"
-# A PR that merges during the run is no longer a review target: both arms fail on it, and comparing an
-# empty draft against a draft says nothing about the sandbox.
-NOT_REVIEWABLE = re.compile(r"(?i)\b(?:target is merged|is merged \(|target is closed)\b")
 ARMS = {"baseline": "pi", "guarded": "bwrap"}
 
 
@@ -135,6 +132,13 @@ def read_dict(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def pr_state(repo: str, number: int) -> tuple[str, str]:
+    """Return the current head and the open/merged/closed state of one PR."""
+    data = json.loads(gh(["pr", "view", str(number), "-R", repo, "--json", "headRefOid,state,mergedAt"]))
+    state = "MERGED" if data.get("mergedAt") else (data.get("state") or "")
+    return data.get("headRefOid") or "", state
+
+
 def missing_repeats(arms_dir: Path, repeats: int) -> list[str]:
     """Return the arm repeat directories a reused run needs and cannot find."""
     return [
@@ -148,32 +152,17 @@ def missing_repeats(arms_dir: Path, repeats: int) -> list[str]:
 def drop_unusable(
     entries: list[dict[str, Any]],
     before: dict[str, str],
-    after: dict[str, str],
-    arms_dir: Path,
-    repeats: int,
+    after: dict[str, tuple[str, str]],
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
-    """Return the sample that stays, the heads that moved and the targets that closed during the run."""
-    moved = [entry["pr"] for entry in entries if before[entry["pr"]] != after.get(entry["pr"])]
+    """Return the sample that stays, the heads that moved and the targets the forge closed."""
+    moved = [e["pr"] for e in entries if e["pr"] in after and before[e["pr"]] != after[e["pr"]][0]]
     if moved:
         print(f"dropped (head moved): {', '.join(moved)}", file=sys.stderr)
-    gone = [
-        entry["pr"] for entry in entries if entry["pr"] not in moved and not_reviewable(arms_dir, entry["pr"], repeats)
-    ]
+    gone = [e["pr"] for e in entries if e["pr"] in after and e["pr"] not in moved and after[e["pr"]][1] != "OPEN"]
     if gone:
-        print(f"dropped (not reviewable): {', '.join(gone)}", file=sys.stderr)
+        print(f"dropped (not open any more): {', '.join(gone)}", file=sys.stderr)
     dropped = set(moved) | set(gone)
-    return [entry for entry in entries if entry["pr"] not in dropped], moved, gone
-
-
-def not_reviewable(arms_dir: Path, spec: str, repeats: int) -> bool:
-    """Return whether any arm run reported the PR as merged or closed."""
-    slug = f"{split_pr(spec)[0].replace('/', '-')}-{split_pr(spec)[1]}"
-    for arm in ARMS:
-        for repeat in range(1, repeats + 1):
-            log = arms_dir / f"{arm}-{repeat}" / f"{slug}.log"
-            if log.exists() and NOT_REVIEWABLE.search(log.read_text(encoding="utf-8", errors="replace")):
-                return True
-    return False
+    return [e for e in entries if e["pr"] not in dropped], moved, gone
 
 
 def arm_metrics(log_dir: Path, prs: list[str]) -> dict[str, dict[str, Any]]:
@@ -221,12 +210,12 @@ def aggregate(samples: list[dict[str, dict[str, Any]]]) -> dict[str, dict[str, A
     result: dict[str, dict[str, Any]] = {}
     for spec in specs:
         runs = [sample[spec] for sample in samples]
-        verdicts = [run["verdict"] or ("skipped" if run["skipped"] else "none") for run in runs]
+        verdicts = ["skipped" if run["skipped"] else (run["verdict"] or "none") for run in runs]
         top, count = Counter(verdicts).most_common(1)[0]
         modal = top if count * 2 > len(runs) else "unstable"
         result[spec] = {
             "verdict": modal,
-            "skipped": all(run["skipped"] for run in runs),
+            "skipped": all(verdict == "skipped" for verdict in verdicts),
             "inline": max(run["inline"] for run in runs),
             "replies": max(run["replies"] for run in runs),
             "blocking": max(run["blocking"] for run in runs),
@@ -574,7 +563,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             for arm in ARMS
         }
-    entries, moved, gone = drop_unusable(entries, heads, freeze_heads(entries), arms_dir, args.repeats)
+    now = {entry["pr"]: pr_state(*split_pr(entry["pr"])) for entry in entries}
+    entries, moved, gone = drop_unusable(entries, heads, now)
     dropped = moved + gone
     prs = [entry["pr"] for entry in entries]
     arms = {

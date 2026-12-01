@@ -80,17 +80,15 @@ def write_arm(log_dir, spec, *, verdict="APPROVE", skipped=False, gate=None, dra
         (handover / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
 
 
-def test_drop_unusable_reports_a_target_that_closed(sut, tmp_path, capsys):
-    arms = tmp_path / "arms"
-    (arms / "baseline-1").mkdir(parents=True)
-    (arms / "baseline-1" / "a-b-1.log").write_text("PR #1 is merged (merged_at x)\n", encoding="utf-8")
-    kept, moved, gone = sut.drop_unusable([entry("a/b#1")], {"a/b#1": "h"}, {"a/b#1": "h"}, arms, 1)
+def test_drop_unusable_reports_a_target_that_closed(sut, capsys):
+    kept, moved, gone = sut.drop_unusable([entry("a/b#1")], {"a/b#1": "h"}, {"a/b#1": ("h", "MERGED")})
     assert (kept, moved, gone) == ([], [], ["a/b#1"])
-    assert "dropped (not reviewable): a/b#1" in capsys.readouterr().err
+    assert "dropped (not open any more): a/b#1" in capsys.readouterr().err
 
 
-def test_not_reviewable_is_false_without_a_log(sut, tmp_path):
-    assert sut.not_reviewable(tmp_path, "a/b#1", 1) is False
+def test_pr_state_reports_a_merged_target(sut, mocker):
+    mocker.patch.object(sut, "gh", return_value='{"headRefOid": "abc", "state": "CLOSED", "mergedAt": "x"}')
+    assert sut.pr_state("a/b", 1) == ("abc", "MERGED")
 
 
 def test_arm_metrics_reads_verdict_anchors_and_gate(sut, tmp_path):
@@ -126,6 +124,7 @@ def test_main_records_the_revision_the_arms_ran_at(sut, tmp_path, mocker):
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
     mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
     mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
+    mocker.patch.object(sut, "pr_state", return_value=("h1", "OPEN"))
     mocker.patch.object(sut, "git_revision", return_value="deadbee")
     report = tmp_path / "report"
     assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--repeats", "1"]) == 0
@@ -404,7 +403,8 @@ def write_arms(specs):
 def test_main_runs_both_arms_without_the_judge(sut, tmp_path, mocker):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
-    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    mocker.patch.object(sut, "pr_state", return_value=("h1", "OPEN"))
     run_arm = mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
     report = tmp_path / "report"
     assert (
@@ -419,9 +419,8 @@ def test_main_runs_both_arms_without_the_judge(sut, tmp_path, mocker):
 def test_main_drops_a_pr_whose_head_moved(sut, tmp_path, mocker, capsys):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1"), entry("a/b#2")]}), encoding="utf-8")
-    mocker.patch.object(
-        sut, "freeze_heads", side_effect=[{"a/b#1": "h1", "a/b#2": "h2"}, {"a/b#1": "moved", "a/b#2": "h2"}]
-    )
+    mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1", "a/b#2": "h2"})
+    mocker.patch.object(sut, "pr_state", side_effect=[("moved", "OPEN"), ("h2", "OPEN")])
     mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1", "a/b#2"]))
     report = tmp_path / "report"
     assert sut.main(["--sample", str(sample), "--report", str(report), "--no-judge", "--limit", "2"]) == 0
@@ -436,6 +435,7 @@ def test_main_reuses_the_arms_of_an_earlier_run(sut, tmp_path, mocker, capsys):
     for arm in ("baseline", "guarded"):
         write_arms(["a/b#1"])(arm, ["a/b#1"], report / "arms" / f"{arm}-1", "m", timeout=1.0)
     mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    mocker.patch.object(sut, "pr_state", return_value=("h1", "OPEN"))
     mocker.patch.object(sut, "run_arm", side_effect=AssertionError("the arms must not rerun"))
     (report / "arms" / "revision.txt").write_text("abc1234\n", encoding="utf-8")
     assert (
@@ -453,6 +453,7 @@ def test_main_refuses_to_reuse_missing_arms(sut, tmp_path, mocker, capsys):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
     mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    mocker.patch.object(sut, "pr_state", return_value=("h1", "OPEN"))
     report = tmp_path / "report"
     assert sut.main(["--sample", str(sample), "--report", str(report), "--reuse-arms", "--repeats", "1"]) == 2
     assert "--reuse-arms needs the earlier arm output, missing: baseline-1, guarded-1" in capsys.readouterr().err
@@ -461,7 +462,8 @@ def test_main_refuses_to_reuse_missing_arms(sut, tmp_path, mocker, capsys):
 def test_main_asks_the_judge_and_fails_the_gate(sut, tmp_path, mocker):
     sample = tmp_path / "sample.json"
     sample.write_text(json.dumps({"prs": [entry("a/b#1")]}), encoding="utf-8")
-    mocker.patch.object(sut, "freeze_heads", side_effect=[{"a/b#1": "h1"}, {"a/b#1": "h1"}])
+    mocker.patch.object(sut, "freeze_heads", return_value={"a/b#1": "h1"})
+    mocker.patch.object(sut, "pr_state", return_value=("h1", "OPEN"))
     mocker.patch.object(sut, "run_arm", side_effect=write_arms(["a/b#1"]))
     mocker.patch.object(
         sut,
