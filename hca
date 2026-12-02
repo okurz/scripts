@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run a command or agent in herdr-core in the background and immediately attach.
+#
+# Usage:
+#   hca [hc run options] <command> [args...]
+#   hca
+#
+# Examples:
+#   hca opencode
+#   hca --keep pi
+#   hca --name review reviewer "review src/x.rs"
+set -euo pipefail
+
+if [ $# -eq 0 ]; then
+    exec hc
+fi
+
+case "$1" in
+    -h|--help)
+        cat << 'EOF'
+Usage: hca [hc run options] <command> [args...]
+
+Runs a program in herdr-core via `hc run --bg` and immediately attaches with `hc attach`.
+Without arguments, opens the interactive `hc` terminal picker.
+
+Options:
+  All options are forwarded to `hc run`.
+  Common options:
+    --name <NAME>    Set terminal name
+    --keep           Drop to shell on crash instead of destroying terminal
+    --cwd <DIR>      Working directory
+
+Examples:
+  hca opencode
+  hca --keep pi
+  hca --name dev claude
+EOF
+        exit 0
+        ;;
+esac
+
+out=$(hc run --bg "$@")
+addr=$(printf '%s\n' "$out" | jq -r '.address // empty' 2>/dev/null || printf '%s\n' "$out" | sed -n 's/.*"address"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+
+if [ -z "$addr" ]; then
+    printf '%s\n' "$out" >&2
+    exit 1
+fi
+
+exec hc attach "$addr"
