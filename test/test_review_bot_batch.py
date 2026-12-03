@@ -793,6 +793,50 @@ def test_run_review_writes_log_and_detects_block(sut, tmp_path, mocker):
     assert outcome.log.exists()
 
 
+def test_review_withheld_detects_the_marker_and_its_reason(sut):
+    output = "--- REVIEW WITHHELD (github o/r#1, claim gate refused the body: base64 blob) ---"
+    assert sut.review_withheld(output) is True
+    assert sut.withheld_reason(output) == "claim gate refused the body: base64 blob"
+    assert sut.review_withheld("--- REVIEW SKIPPED (github o/r#1, nothing new) ---") is False
+    assert sut.withheld_reason("no marker") == "claim gate refused the body"
+
+
+def test_run_review_marks_a_withheld_session(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    mocker.patch.object(
+        sut.subprocess,
+        "Popen",
+        side_effect=lambda _cmd, **kw: write_log(
+            kw["stdout"], "--- REVIEW WITHHELD (github o/r#1, claim gate refused the body) ---\n"
+        ),
+    )
+    outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
+    assert (outcome.ok, outcome.skipped, outcome.withheld) == (False, False, True)
+
+
+def test_main_records_a_withheld_head_without_posting(sut, tmp_path, mocker, cache, capsys):
+    facts = make_facts(sut, number=1)
+    write_ledger(sut, cache, [])
+    patch_cycle(sut, mocker, [facts], checkouts={"os-autoinst/openQA": tmp_path})
+    mocker.patch.object(sut, "pause")
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut))
+    withheld_log = tmp_path / "withheld.log"
+    withheld_log.write_text("--- REVIEW WITHHELD (github os-autoinst/openQA#1, base64 blob) ---\n", encoding="utf-8")
+    mocker.patch.object(
+        sut,
+        "run_review",
+        return_value=sut.ReviewOutcome(ok=False, skipped=False, log=withheld_log, withheld=True),
+    )
+    post = mocker.patch.object(sut, "post_handover")
+    code = sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs")])
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "withheld  os-autoinst/openQA#1" in err
+    assert "base64 blob" in err
+    assert post.call_count == 0
+    assert sut.load_skips(cache / sut.SKIP_LEDGER) == {"os-autoinst/openQA#1": facts.state.head}
+
+
 def test_review_deferred_detects_the_marker(sut):
     assert sut.review_deferred("--- REVIEW DEFERRED (github o/r#1, checks not run) ---") is True
     assert sut.review_deferred("--- REVIEW SKIPPED (github o/r#1, nothing new) ---") is False
