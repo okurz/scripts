@@ -1750,7 +1750,8 @@ def run_cycle(args: argparse.Namespace) -> int:
     print(f"census: {len(found)} open PRs, {len(owed)} owed, {len(candidates)} eligible", file=sys.stderr)
     selected = select_owed(candidates, owed, args.limit)
     if not selected:
-        print(f"nothing owed for {', '.join(args.repos or owners)}", file=sys.stderr)
+        scope = [*(f"{owner}/*" for owner in owners), *args.repos]
+        print(f"nothing owed for {', '.join(scope)}", file=sys.stderr)
         return 0
     if args.list:
         for cand in selected:

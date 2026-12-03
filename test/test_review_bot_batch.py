@@ -1068,6 +1068,12 @@ def test_main_reports_nothing_owed_when_the_census_is_empty(sut, mocker, capsys)
     assert "nothing owed for os-autoinst" in capsys.readouterr().err
 
 
+def test_main_names_the_owner_scope_and_the_repos_when_nothing_is_owed(sut, mocker, capsys):
+    patch_cycle(sut, mocker, [])
+    assert sut.main(["--owner", "os-autoinst", "-R", "openSUSE/qem-bot", "--limit", "2"]) == 0
+    assert "nothing owed for os-autoinst/*, openSUSE/qem-bot" in capsys.readouterr().err
+
+
 def test_main_reports_a_census_of_prs_that_owe_nothing(sut, mocker, capsys):
     covered = make_facts(sut, reviews=[("APPROVED", "h1", "2026-11-15T00:00:00Z")])
     patch_cycle(sut, mocker, [covered])
