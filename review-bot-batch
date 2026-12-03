@@ -1472,12 +1472,29 @@ def handover_mode(args: argparse.Namespace) -> bool:
     return (args.runner == "bwrap" and not args.dry_run) or args.no_post
 
 
+def already_reviewed(cand: Candidate, login: str) -> str:
+    """Return the head when the bot already reviewed it, else an empty string.
+
+    Two batches can decide to review one head from the same census (a mis-configured shard, or a
+    supervisor that started a second batch), and both would post a review seconds apart. The census
+    state is a snapshot, so the state is re-read here, next to the write it guards.
+    """
+    try:
+        state = pr_state(cand, login)
+    except RuntimeError:
+        return ""
+    return state.head if state.reviewed_on_head else ""
+
+
 def post_and_confirm(cand: Candidate, log_dir: Path, login: str, outcome: ReviewOutcome) -> tuple[bool, str]:
     """Post one validated handover and confirm the review is visible on the head."""
     try:
         handover = read_handover(cand, handover_dir(log_dir, cand))
     except RuntimeError as err:
         return False, str(err)
+    head = already_reviewed(cand, login)
+    if head:
+        return True, f"already reviewed on {head}"
     posted, reason = post_handover(cand, handover)
     if not posted:
         return False, reason

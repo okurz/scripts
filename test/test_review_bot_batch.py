@@ -637,6 +637,21 @@ def test_record_skip_keys_the_head_by_repo_and_number(sut, tmp_path):
     assert sut.load_skips(cache) == {"o/r#7": "abc"}
 
 
+def test_post_and_confirm_refuses_a_second_review_on_the_same_head(sut, tmp_path, mocker):
+    mocker.patch.object(
+        sut,
+        "read_handover",
+        return_value=sut.Handover(directory=tmp_path, event="APPROVE", body="", inline=(), replies=()),
+    )
+    post = mocker.patch.object(sut, "post_handover")
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut, head="abc", reviewed_on_head=True))
+    ok, reason = sut.post_and_confirm(
+        make_candidate(sut), tmp_path, "bot", make_outcome(sut, ok=True, log=str(tmp_path))
+    )
+    assert (ok, reason) == (True, "already reviewed on abc")
+    assert post.call_count == 0
+
+
 def test_confirm_posted_accepts_a_skip_without_a_review(sut, mocker):
     mocker.patch.object(sut, "pr_state", side_effect=AssertionError("a skip needs no API lookup"))
 
