@@ -25,14 +25,16 @@ log_dir=/var/tmp/review-bot
 # editing review-bot-batch: it only touches read-only `api graphql` calls and mutations pass through.
 shim="${HOME}/bin/review-loop-shim"
 
-# A shard is busy while its batch has a child of its own: the census's gh call or a review session.
-# Python with no children is the watch loop sleeping between cycles, which may be replaced.
+# A shard is busy while its batch process is alive at all. Treating a childless python as replaceable
+# launched a second batch for the same shard index, and both posted a review on one head seconds
+# apart (openSUSE/qem-bot#699, 2026-12-03T13:12Z). The batch retries the census itself and sleeps
+# 300 s between cycles, so a live process is never worth replacing.
 busy() {
-    local n="$1" pid batch
+    local n="$1" pid
     pid=$(cat "${pidfile}.${n}" 2>/dev/null) || return 1
-    kill -0 "$pid" 2>/dev/null || return 1
-    batch=$(pgrep -P "$pid" 2>/dev/null | head -1)
-    [ -n "$batch" ] && [ -n "$(pgrep -P "$batch" 2>/dev/null)" ]
+    kill -0 "$pid" 2>/dev/null && return 0
+    # A batch whose parent died keeps running: a live pgrep hit for this shard counts as busy too.
+    pgrep -f "review-bot-batch .*--shard ${n}/${shards} " > /dev/null 2>&1
 }
 
 # Print the ledger's occupancy of the review window and exit 0 when it is exhausted.
@@ -72,7 +74,10 @@ PY
 launch() {
     local n="$1" repo_args=()
     for r in "${repos[@]}"; do repo_args+=(-R "$r"); done
+    # One lock per shard, held for the life of the batch: even a manual start cannot duplicate a
+    # shard, which is what makes two batches review the same pull request.
     setsid nohup env PATH="${shim}:${PATH}" timeout -s TERM 7200 \
+        flock -n "${pidfile}.${n}.lock" \
         review-bot-batch --owner os-autoinst "${repo_args[@]}" \
         --shard "${n}/${shards}" --limit 10 --runner pi --model deepseek-v4-flash \
         --timeout 1200 --watch --log-dir "$log_dir" >> "$log" 2>&1 &
