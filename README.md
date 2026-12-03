@@ -144,6 +144,26 @@ post an approval or a merge it attempted exits 1, and `OnFailure=src-review-mail
 mails the journal tail to okurz@suse.de; an ordinary rule escalation stays a digest line. Every mode reads the
 ledger, so a `--dry-run` reports the day's merge budget and the heads still waiting for a merge.
 
+### review-loop-supervise
+
+Keeps `review-bot-batch --watch` alive on a flaky GitHub: it replaces a slice whose census aborted
+on a transient `HTTP 502` instead of letting it sleep `--interval`, idles while the 24 h review quota
+(`QUOTA_GLOBAL`, read from the tool so a raised cap needs no edit here) is exhausted, and decides
+liveness from the process tree and `/var/tmp/review-bot`, never from `/tmp/cycle.log`, which a running
+session does not touch.
+
+```bash
+# 10 h, detached: a foreground run dies with the terminal or the caller's timeout
+setsid nohup review-loop-supervise 600 > /tmp/supervise.out 2>&1 &
+```
+
+It prepends `review-loop-shim/gh-as-bot` to the launched slice's `PATH`: that shim retries read-only
+`api graphql` calls on a transient 5xx and passes mutations and every other command through, which is
+what the census needs without editing `review-bot-batch`. `review-loop-record "<finding>"` appends one
+measured line plus the `ok`/`skip`/`defer`/`FAILED` and census counters to the `## Findings log` of the
+plan that owns it; the open work is `tasks/011_census_survives_heavy_search_502.md` and
+`tasks/012_classify_session_outcome_not_api_visibility.md`.
+
 ## Development and testing
 
 Python dependencies and virtual environments are managed using [uv](https://github.com/astral-sh/uv).

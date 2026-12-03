@@ -1,0 +1,60 @@
+#!/bin/sh
+# Retry a read-only `gh-as-bot api graphql` call that GitHub answered with a transient 5xx.
+#
+# The census dies on the first 502 of its `reviews(last: 100)` subquery, which stops the whole
+# review loop (plan 011, ~/bin/tasks/011_census_survives_heavy_search_502.md). This shim is put on
+# PATH only by the loop session, so `review-bot-batch` itself stays untouched: it execs the real
+# wrapper for everything else and retries only queries whose failure is transient.
+#
+# Never retries a mutation: a 502 after the server applied a change would post twice.
+set -u
+real="${HOME}/bin/gh-as-bot"
+attempts=4
+waits="2 5 10"
+
+transient() {
+    case "$1" in
+        *"HTTP 5"[0-9][0-9]*|*"unexpected end of JSON input"*|*"Bad Gateway"*|*"Gateway Timeout"*) return 0 ;;
+    esac
+    return 1
+}
+
+is_read_query() {
+    case " $* " in
+        *mutation*|*"-X POST"*|*"-X PATCH"*|*"-X PUT"*|*"-X DELETE"*|*"--method POST"*|*"--method PATCH"*) return 1 ;;
+    esac
+    for arg in "$@"; do
+        case "$arg" in
+            *graphql*|*"query="*|*"query("*|*"query {"*) ;;
+            *) continue ;;
+        esac
+        return 0
+    done
+    return 1
+}
+
+if ! is_read_query "$@" || [ "${1:-}" != "api" ]; then
+    exec "$real" "$@"
+fi
+
+n=1
+for wait in $waits; do
+    out=$("$real" "$@" 2>/tmp/gh-as-bot-retry.err)
+    rc=$?
+    err=$(cat /tmp/gh-as-bot-retry.err 2>/dev/null || true)
+    if [ "$rc" -eq 0 ]; then
+        [ -n "$out" ] && printf '%s\n' "$out"
+        [ -n "$err" ] && printf '%s\n' "$err" >&2
+        exit 0
+    fi
+    if ! transient "$err"; then
+        [ -n "$out" ] && printf '%s\n' "$out"
+        [ -n "$err" ] && printf '%s\n' "$err" >&2
+        exit "$rc"
+    fi
+    printf 'gh-as-bot retry %s/%s after: %s\n' "$((n + 1))" "$attempts" "$err" >&2
+    n=$((n + 1))
+    sleep "$wait"
+done
+
+exec "$real" "$@"

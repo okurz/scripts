@@ -1,0 +1,112 @@
+#!/bin/bash
+# Keep the review loop alive while the census 502s: restart a slice as soon as its census fails
+# instead of letting it sleep --interval (1200 s) on a dead GitHub search backend.
+#
+# Usage: review-loop-supervise [MINUTES] [REPOS...]
+# Defaults: 45 minutes on the loop session's repo set. Writes to /tmp/cycle.log like the plain
+# slice command, keeps the pid in /tmp/slice.pid, and never touches review-bot-batch itself.
+set -u
+minutes="${1:-45}"
+shift || true
+repos=("$@")
+if [ ${#repos[@]} -eq 0 ]; then
+    repos=(openSUSE/Mojo-IOLoop-ReadWriteProcess openSUSE/qem-bot openSUSE/backlogger
+           openSUSE/qem-dashboard openSUSE/git-sha-verify openSUSE/mtui)
+fi
+pidfile=/tmp/slice.pid
+log=/tmp/cycle.log
+log_dir=/var/tmp/review-bot
+
+# A cycle with a live session keeps writing its per-PR log, not /tmp/cycle.log, so liveness is read
+# from the process tree and from the whole log_dir; /tmp/cycle.log alone would look stale mid-review.
+busy() {
+    local pid batch
+    pid=$(cat "$pidfile" 2>/dev/null) || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    batch=$(pgrep -P "$pid" 2>/dev/null | head -1)
+    if [ -n "$batch" ] && [ -n "$(pgrep -P "$batch" 2>/dev/null)" ]; then
+        return 0
+    fi
+    [ -n "$(find "$log_dir" -newermt '-180 seconds' -type f -print -quit 2>/dev/null)" ]
+}
+# Print the ledger's occupancy of the 24 h review window and exit 0 when it is exhausted.
+quota_state() {
+    local script cap hours ledger
+    script=$(command -v review-bot-batch) || return 1
+    cap=$(sed -n 's/^QUOTA_GLOBAL = \([0-9][0-9]*\).*/\1/p' "$script" | head -1)
+    hours=$(sed -n 's/^QUOTA_WINDOW_HOURS = \([0-9][0-9]*\).*/\1/p' "$script" | head -1)
+    ledger="${HOME}/.cache/review-bot/waits.csv"
+    [ -n "$cap" ] && [ -n "$hours" ] && [ -f "$ledger" ] || return 1
+    python3 - "$ledger" "$cap" "$hours" <<'PY'
+import datetime
+import sys
+
+ledger, cap, hours = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+now = datetime.datetime.now(datetime.UTC)
+seen = 0
+for line in open(ledger, encoding="utf-8"):
+    if line.startswith("#") or not line.strip():
+        continue
+    try:
+        stamp = datetime.datetime.fromisoformat(line.split(",")[0])
+    except ValueError:
+        continue
+    if (now - stamp).total_seconds() < hours * 3600:
+        seen += 1
+print(f"{seen}/{cap} reviews in {hours}h")
+sys.exit(0 if seen >= cap else 1)
+PY
+}
+
+deadline=$(( $(date +%s) + minutes * 60 ))
+restarts=0
+productive=0
+
+# The shim retries a census page that GitHub answered with a transient 5xx (plan 011 T1) without
+# editing review-bot-batch: it only touches read-only `api graphql` calls and mutations pass through.
+shim="${HOME}/bin/review-loop-shim"
+
+launch() {
+    local repo_args=()
+    for r in "${repos[@]}"; do repo_args+=(-R "$r"); done
+    setsid nohup env PATH="${shim}:${PATH}" timeout -s TERM 7200 \
+        review-bot-batch --owner os-autoinst "${repo_args[@]}" \
+        --limit 10 --runner pi --model deepseek-v4-flash --timeout 1200 \
+        --watch --interval 1200 --log-dir "$log_dir" >> "$log" 2>&1 &
+    echo $! > "$pidfile"
+}
+
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    alive=0
+    [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null && alive=1
+    if busy; then
+        sleep 60
+        continue
+    fi
+    # A quota stop is the loop working as designed, not a dead census: idle 20 min instead of
+    # spending a census every 2.5 min against the same window. Read the cap from review-bot-batch
+    # and the ledger, never a stale "stop  global quota" line in the shared log, so a raised cap
+    # resumes review on the next pass without editing this script.
+    if note=$(quota_state); then
+        echo "quota-blocked at $(date +%H:%M) (${note}), idling 1200s"
+        sleep 1200
+        continue
+    fi
+    if [ "$alive" = 1 ]; then
+        productive=$((productive + 1))
+        kill -TERM -- -"$(cat "$pidfile")" 2>/dev/null
+        sleep 2
+    fi
+    restarts=$((restarts + 1))
+    launch
+    sleep 150
+done
+
+if busy; then
+    echo "supervised ${minutes}min: ${restarts} launch(es), ${productive} replaced while idle, slice left running"
+else
+    echo "supervised ${minutes}min: ${restarts} launch(es), ${productive} replaced while idle, no slice left running"
+fi
+printf 'totals:'
+for p in ok skip defer FAILED; do printf ' %s=%s' "$p" "$(grep -cE "^$p " "$log")"; done
+echo

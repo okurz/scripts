@@ -28,7 +28,8 @@ SHELL_SCRIPTS ?= container-sle-internal-repos fate-to-jira find_duplicates gh-as
 	osc-list-unresolvables osc-list-unresolvables-per-pkg osc-staging-link-all-missing-deps \
 	osc-submit-dependencies osc-submit-dependencies2 reencode-video-kia-niro-sg2 \
 	switch_display-linux-28d6 until-sleep valgrind_full vimeo-review-dl vm vm-nographic \
-	xkcdpass-two-word zp zypper-log-to-git-log zypper-rm-orphaned zypper-rm-unneeded
+	xkcdpass-two-word zp zypper-log-to-git-log zypper-rm-orphaned zypper-rm-unneeded \
+	review-loop-supervise review-loop-record review-loop-shim/gh-as-bot
 
 .PHONY: help
 help: ## Display this help

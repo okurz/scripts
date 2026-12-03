@@ -1,0 +1,25 @@
+#!/bin/sh
+# Append one findings block to the review-loop plans, from the running cycle log.
+# Usage: review-loop-record "<observation text>" [plan ...]
+# Default plans: 011 (census) and 012 (session outcome). Read-only on everything else.
+set -eu
+BIN_PLANS="${HOME}/bin/tasks"
+note="${1:?usage: review-loop-record <observation> [plan ...]}"
+shift
+plans="${*:-011_census_survives_heavy_search_502.md 012_classify_session_outcome_not_api_visibility.md}"
+
+log=/tmp/cycle.log
+totals=$(for p in ok skip defer FAILED; do printf '%s=%s ' "$p" "$(grep -cE "^$p " "$log")"; done)
+census_ok=$(grep -c '^census: ' "$log")
+census_bad=$(grep -c 'census failed' "$log")
+vlag=$(grep -c 'review not visible' "$log")
+stamp=$(date +%Y-%m-%dT%H:%M)
+line="- ${stamp}, ${note} Measured: ${totals}census_ok=${census_ok} census_failed=${census_bad} review_not_visible=${vlag}"
+
+for plan in $plans; do
+    path="${BIN_PLANS}/${plan}"
+    [ -f "$path" ] || { echo "review-loop-record: no such plan: $path" >&2; exit 1; }
+    grep -q '^## Findings log' "$path" || { echo "review-loop-record: ${plan} has no ## Findings log" >&2; exit 1; }
+    printf '%s\n' "$line" >> "$path"
+done
+printf '%s\n' "$line"
