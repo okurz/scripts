@@ -231,7 +231,8 @@ def test_record_wait_keeps_the_header_and_the_newest_rows_when_trimming(sut, tmp
     assert [line.split(",")[2] for line in lines[1:]] == ["4", "5"]
 
 
-def test_load_waits_reads_both_row_versions_and_skips_junk(sut, tmp_path):
+def test_load_waits_reads_both_row_versions_and_skips_junk(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "stamp_days_ago", return_value="2026-11-20T00:00:00Z")
     path = tmp_path / "waits.csv"
     path.write_text(
         "# v2 stamp,repo,number,cycle,class,owed_since,wait_seconds\n"
@@ -1084,7 +1085,7 @@ def test_main_stops_the_cycle_at_the_global_cap(sut, tmp_path, mocker, cache, ca
     run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
     err = capsys.readouterr().err
     assert run_review.call_count == 0
-    assert "stop  global quota 100 reviews in 24h reached" in err
+    assert f"stop  global quota {sut.QUOTA_GLOBAL} reviews in 24h reached" in err
 
 
 def test_main_reviews_a_pr_at_the_changed_lines_cap(sut, tmp_path, mocker):
@@ -1781,7 +1782,8 @@ def write_wait_ledger(path: Path, *rows: str):
     path.write_text(ledger, encoding="utf-8")
 
 
-def test_main_latency_report_fails_on_a_breach(sut, cache, capsys):
+def test_main_latency_report_fails_on_a_breach(sut, cache, capsys, mocker):
+    mocker.patch.object(sut, "stamp_days_ago", return_value="2026-11-20T00:00:00Z")
     write_wait_ledger(
         cache / "waits.csv",
         "2026-11-25T00:00:00Z,os-autoinst/openQA,7779,cycle-1,C1,2026-11-20T00:00:00Z,432000",
@@ -1792,7 +1794,8 @@ def test_main_latency_report_fails_on_a_breach(sut, cache, capsys):
     assert "breach: C1 max wait 5d exceeds 1h" in err
 
 
-def test_main_latency_report_passes_a_sample_within_targets(sut, cache, capsys):
+def test_main_latency_report_passes_a_sample_within_targets(sut, cache, capsys, mocker):
+    mocker.patch.object(sut, "stamp_days_ago", return_value="2026-11-20T00:00:00Z")
     write_wait_ledger(
         cache / "waits.csv",
         "2026-11-25T00:00:00Z,os-autoinst/openQA,1,cycle-1,C1,2026-11-25T00:00:00Z,60",
