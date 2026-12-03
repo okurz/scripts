@@ -778,6 +778,25 @@ def test_run_review_writes_log_and_detects_block(sut, tmp_path, mocker):
     assert outcome.log.exists()
 
 
+def test_review_deferred_detects_the_marker(sut):
+    assert sut.review_deferred("--- REVIEW DEFERRED (github o/r#1, checks not run) ---") is True
+    assert sut.review_deferred("--- REVIEW SKIPPED (github o/r#1, nothing new) ---") is False
+
+
+def test_run_review_treats_a_deferred_session_as_skipped(sut, tmp_path, mocker):
+    patch_checkout(mocker, sut)
+    mocker.patch.object(
+        sut.subprocess,
+        "Popen",
+        side_effect=lambda _cmd, **kw: write_log(
+            kw["stdout"], "--- REVIEW DEFERRED (github o/r#1, checks not run) ---\n"
+        ),
+    )
+    outcome = sut.run_review(make_candidate(sut), tmp_path, dry_run=False, log_dir=tmp_path, timeout=5)
+    assert outcome.ok is True
+    assert outcome.skipped is True
+
+
 def test_run_review_reports_a_skipped_session(sut, tmp_path, mocker):
     patch_checkout(mocker, sut)
     mocker.patch.object(

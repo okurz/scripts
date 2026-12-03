@@ -85,6 +85,7 @@ REVIEW_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "COMMENTED"})
 REVIEW_ENTRY_FIELDS = 3
 JQ_REVIEWS = '.[] | "\\(.user.login)\\t\\(.state)\\t\\(.commit_id)"'
 SKIP_MARKER = "--- REVIEW SKIPPED"
+DEFER_MARKER = "--- REVIEW DEFERRED"
 SKIP_LEDGER = "skipped.json"
 DEFER_LEDGER = "deferred.json"
 APPROVAL_ASSOCIATIONS = frozenset({"FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"})
@@ -983,6 +984,16 @@ def review_skipped(output: str) -> bool:
     return SKIP_MARKER in output
 
 
+def review_deferred(output: str) -> bool:
+    """Return whether the session stopped because the head's CI has not run.
+
+    The runner prints this marker instead of a `--- REVIEW SKIPPED` line when a check is held or never
+    started, so the head belongs in the deferral ledger: without it the session's silence reads as a
+    posted review and the same head costs another session in every cycle.
+    """
+    return DEFER_MARKER in output
+
+
 def run_session(
     cmd: list[str],
     *,
@@ -1245,7 +1256,7 @@ def run_review(
         return ReviewOutcome(ok=False, skipped=False, log=log, reason=reason)
     output = log.read_text(encoding="utf-8", errors="replace")
     ok = review_succeeded(returncode, output) and not changed
-    skipped = review_skipped(output) and not changed
+    skipped = (review_skipped(output) or review_deferred(output)) and not changed
     return ReviewOutcome(ok=ok, skipped=skipped, log=log, reason=reason)
 
 
