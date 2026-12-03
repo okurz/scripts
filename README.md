@@ -155,6 +155,10 @@ session does not touch.
 ```bash
 # 10 h, detached: a foreground run dies with the terminal or the caller's timeout
 setsid nohup review-loop-supervise 600 > /tmp/supervise.out 2>&1 &
+
+# Ten parallel shard batches instead of the default three; shards are residue classes of PR
+# numbers, so they never pick the same pull request
+REVIEW_LOOP_SHARDS=10 review-loop-supervise 600
 ```
 
 It prepends `review-loop-shim/gh-as-bot` to the launched slice's `PATH`: that shim retries read-only
