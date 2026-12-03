@@ -74,6 +74,20 @@ launch() {
     echo $! > "${pidfile}.${n}"
 }
 
+# A shard runs in its own session, so killing the supervisor alone leaves it orphaned and a restart
+# then runs two batches over the same scope. Stop every shard this supervisor launched on a signal;
+# the deadline exit below deliberately leaves them running.
+stop_shards() {
+    for n in $(seq 1 "$shards"); do
+        [ -f "${pidfile}.${n}" ] || continue
+        kill -TERM -- -"$(cat "${pidfile}.${n}")" 2>/dev/null
+        rm -f "${pidfile}.${n}"
+    done
+    echo "supervisor stopped at $(date +%H:%M), shards terminated"
+    exit 0
+}
+trap stop_shards TERM INT
+
 deadline=$(( $(date +%s) + minutes * 60 ))
 started=$(date +%H:%M)
 launches=0
