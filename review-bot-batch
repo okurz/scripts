@@ -15,7 +15,8 @@ SKIPPED``; its head is recorded in ``<cache>/skipped.json`` so a later cycle doe
 A skip is recorded only once the head's CI is finished: while a workflow run of the head is held
 for approval (``action_required``) or still running, the cycle prints ``defer`` and records the
 head in ``<cache>/deferred.json`` instead, and ``--defer-retry`` (default 1800 s) keeps it from
-costing a session every cycle. A review that resolves to ``APPROVE`` may release the held run of a
+costing a session every cycle; after ``DEFER_PARK_AFTER`` deferrals of one head the PR is parked in
+the skip ledger, because a CI that never ran will not run by waiting. A review that resolves to ``APPROVE`` may release the held run of a
 first-time contributor in an allowlisted repository (``APPROVAL_REPOS``) and re-read the CI after.
 The runner defaults to ``pi --no-mcp -p "/review-as-bot <url> --post"``; ``--runner opencode`` uses
 ``opencode run --command review-as-bot`` instead. The nested runner gets an allowlisted environment
@@ -24,8 +25,11 @@ prints each draft instead and leaves ``REVIEW_BOT_POST`` unset so the as-bot wra
 writes. ``--watch --interval N`` repeats the cycle and gives each cycle
 its own log directory; ``--shard i/n`` restricts a batch to one residue class of PR numbers so
 parallel batches cannot pick the same PR. A session that leaves a new dirty path or a worktree
-behind fails its PR. A PR reviewed ``10`` times in 24 h or carrying more than 20 000 changed lines is
-skipped as ``quota``, and a global 100 in 24 h stops the cycle. A failing PR is reported and the
+behind fails its PR. The ledger records the outcome of every session, and the quota counts only the
+sessions that posted: a PR with ``10`` posted reviews in 24 h or more than 20 000 changed lines is
+skipped as ``quota``, ``QUOTA_GLOBAL`` (400) posted reviews stop the cycle, and
+``QUOTA_ATTEMPTS_GLOBAL`` (2000) sessions stop it as well, so a loop that re-runs the same heads is
+still bounded. A failing PR is reported and the
 batch continues.
 """
 
@@ -92,14 +96,19 @@ APPROVAL_ASSOCIATIONS = frozenset({"FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"})
 APPROVAL_REPOS = frozenset({"openSUSE/qem-bot"})
 DEFER_RETRY_S = 1800
 WAITS_FILE = "waits.csv"
-WAIT_HEADER = "# v2 stamp,repo,number,cycle,class,owed_since,wait_seconds"
+WAIT_HEADER = "# v3 stamp,repo,number,cycle,class,owed_since,wait_seconds,outcome"
+WAIT_COLUMNS_V3 = 8
 WAIT_COLUMNS_V2 = 7
 WAIT_COLUMNS_V1 = 6
 WAIT_RETENTION_DAYS = 7
 MAX_WAIT_ROWS = 5000
 QUOTA_WINDOW_HOURS = 24
 QUOTA_PER_PR = 10
+# The review cap counts posted reviews, not sessions: a deferral or a skip spends no review budget, so
+# the attempt ceiling below is what bounds a loop that keeps re-running the same heads.
 QUOTA_GLOBAL = 400
+QUOTA_ATTEMPTS_GLOBAL = 2000
+DEFER_PARK_AFTER = 3
 MAX_CHANGED_LINES = 20_000
 CONFIRM_ATTEMPTS = 3
 CONFIRM_WAITS_S = (2.0, 5.0)
@@ -412,28 +421,34 @@ def stamp_hours_ago(hours: int) -> str:
     return (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def review_counts(path: Path, *, hours: int = QUOTA_WINDOW_HOURS) -> tuple[dict[tuple[str, int], int], int]:
-    """Count the reviews of the last ``hours`` per PR and in total, from the latency ledger."""
+def review_counts(path: Path, *, hours: int = QUOTA_WINDOW_HOURS) -> tuple[dict[tuple[str, int], int], int, int]:
+    """Count posted reviews per PR and in total, and every session, over the last ``hours``.
+
+    Only a v3 row whose outcome is ``ok`` posted a review; a v1/v2 row predates the outcome column and
+    counts as an attempt, so a cap raised on the old ledger starts with a measured, honest usage.
+    """
     cutoff = stamp_hours_ago(hours)
     counts: dict[tuple[str, int], int] = {}
-    total = 0
+    posted = attempts = 0
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return counts, total
+        return counts, posted, attempts
     for line in lines:
         if not line or line.startswith("#"):
             continue
         fields = line.split(",")
-        if len(fields) not in {WAIT_COLUMNS_V1, WAIT_COLUMNS_V2} or fields[0] < cutoff:
+        if len(fields) not in {WAIT_COLUMNS_V1, WAIT_COLUMNS_V2, WAIT_COLUMNS_V3} or fields[0] < cutoff:
             continue
         try:
             key = (fields[1], int(fields[2]))
         except ValueError:
             continue
-        counts[key] = counts.get(key, 0) + 1
-        total += 1
-    return counts, total
+        attempts += 1
+        if len(fields) == WAIT_COLUMNS_V3 and fields[7] == "ok":
+            counts[key] = counts.get(key, 0) + 1
+            posted += 1
+    return counts, posted, attempts
 
 
 def quota_reason(counts: dict[tuple[str, int], int], cand: Candidate, changed_lines: int) -> str:
@@ -560,7 +575,7 @@ def save_skips(path: Path, skips: dict[str, str]) -> None:
     path.write_text(json.dumps(skips, indent=0, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def load_deferrals(path: Path) -> dict[str, dict[str, str]]:
+def load_deferrals(path: Path) -> dict[str, dict[str, Any]]:
     """Read the deferred heads with the stamp of each deferral; a missing or malformed cache is empty."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -568,26 +583,31 @@ def load_deferrals(path: Path) -> dict[str, dict[str, str]]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {
-        key: row
-        for key, row in data.items()
-        if isinstance(row, dict) and isinstance(row.get("head"), str) and isinstance(row.get("at"), str)
-    }
+    kept: dict[str, dict[str, Any]] = {}
+    for key, row in data.items():
+        if not (isinstance(row, dict) and isinstance(row.get("head"), str) and isinstance(row.get("at"), str)):
+            continue
+        count = row.get("count", 1)
+        kept[key] = {"head": row["head"], "at": row["at"], "count": count if isinstance(count, int) else 1}
+    return kept
 
 
-def save_deferrals(path: Path, deferrals: dict[str, dict[str, str]]) -> None:
+def save_deferrals(path: Path, deferrals: dict[str, dict[str, Any]]) -> None:
     """Persist the deferrals so a restarted watch does not re-review a held head at once."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(deferrals, indent=0, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def record_deferral(path: Path, cand: Candidate, state: PrState, deferrals: dict[str, dict[str, str]]) -> None:
+def record_deferral(path: Path, cand: Candidate, state: PrState, deferrals: dict[str, dict[str, Any]]) -> None:
     """Remember that CI held this head; the cooldown in ``owed_work`` keeps it from a session every cycle."""
-    deferrals[skip_key(cand.repo, cand.number)] = {"head": state.head, "at": stamp_now()}
+    key = skip_key(cand.repo, cand.number)
+    previous = deferrals.get(key) or {}
+    count = int(previous.get("count", 0)) + 1 if previous.get("head") == state.head else 1
+    deferrals[key] = {"head": state.head, "at": stamp_now(), "count": count}
     save_deferrals(path, deferrals)
 
 
-def deferral_active(row: dict[str, str] | None, head: str, *, now: datetime, cooldown: float) -> bool:
+def deferral_active(row: dict[str, Any] | None, head: str, *, now: datetime, cooldown: float) -> bool:
     """Tell whether a deferred head is still inside its cooldown; a new head or an old stamp is not."""
     if row is None or row["head"] != head:
         return False
@@ -600,15 +620,17 @@ def record_skip(path: Path, cand: Candidate, state: PrState, skips: dict[str, st
     save_skips(path, skips)
 
 
-def record_wait(path: Path, cand: Candidate, owed: tuple[str, str], *, cycle: str, now: str = "") -> float:
-    """Append one reviewed PR to the latency ledger and return how long it waited."""
+def record_wait(
+    path: Path, cand: Candidate, owed: tuple[str, str], *, cycle: str, outcome: str = "ok", now: str = ""
+) -> float:
+    """Append one session to the latency ledger and return how long the PR waited."""
     seconds = wait_seconds(owed[1], now=now)
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = not path.exists() or path.stat().st_size == 0
     with path.open("a", encoding="utf-8") as handle:
         if fresh:
             handle.write(f"{WAIT_HEADER}\n")
-        row = f"{now or stamp_now()},{cand.repo},{cand.number},{cycle},{owed[0]},{owed[1]},{seconds:.0f}"
+        row = f"{now or stamp_now()},{cand.repo},{cand.number},{cycle},{owed[0]},{owed[1]},{seconds:.0f},{outcome}"
         handle.write(f"{row}\n")
     trim_waits(path)
     return seconds
@@ -628,6 +650,8 @@ def parse_wait(line: str) -> Wait | None:
     """Read one ledger row, accepting the six-column v1 and the seven-column v2 form."""
     fields = line.split(",")
     try:
+        if len(fields) == WAIT_COLUMNS_V3:
+            return Wait(fields[0], fields[3], fields[4], float(fields[6]))
         if len(fields) == WAIT_COLUMNS_V2:
             return Wait(fields[0], fields[3], fields[4], float(fields[6]))
         if len(fields) == WAIT_COLUMNS_V1:
@@ -734,7 +758,7 @@ def owed_work(
     only_blocked: bool = False,
     recheck: bool = False,
     shard: tuple[int, int] | None = None,
-    deferrals: dict[str, dict[str, str]] | None = None,
+    deferrals: dict[str, dict[str, Any]] | None = None,
     now: datetime | None = None,
     cooldown: float = DEFER_RETRY_S,
 ) -> tuple[list[Candidate], dict[tuple[str, int], tuple[str, str]]]:
@@ -1460,6 +1484,31 @@ def post_and_confirm(cand: Candidate, log_dir: Path, login: str, outcome: Review
     return confirm_posted(cand, login, outcome, dry_run=False)
 
 
+def track_outcome(
+    cand: Candidate,
+    state: PrState,
+    outcome: ReviewOutcome,
+    *,
+    cache: Path,
+    skips: dict[str, str],
+    deferrals: dict[str, dict[str, Any]],
+) -> tuple[bool, bool]:
+    """Record what one session decided and return whether it deferred and whether it was parked.
+
+    A head whose CI stays pending is deferred until ``DEFER_PARK_AFTER`` attempts have proved that
+    waiting is futile; then it is parked in the skip ledger, so no cooldown brings it back.
+    """
+    pending = outcome.skipped and checks_pending(head_runs(cand.repo, state.head))
+    held = deferrals.get(skip_key(cand.repo, cand.number)) or {}
+    deferred = pending and 1 + int(held.get("count", 0)) < DEFER_PARK_AFTER
+    parked = pending and not deferred
+    if (outcome.skipped and not pending) or parked:
+        record_skip(cache / SKIP_LEDGER, cand, state, skips)
+    if deferred:
+        record_deferral(cache / DEFER_LEDGER, cand, state, deferrals)
+    return deferred, parked
+
+
 def review_candidate(
     cand: Candidate,
     state: PrState,
@@ -1471,7 +1520,7 @@ def review_candidate(
     login: str,
     skips: dict[str, str],
     cache: Path,
-    deferrals: dict[str, dict[str, str]] | None = None,
+    deferrals: dict[str, dict[str, Any]] | None = None,
     facts: PrFacts | None = None,
 ) -> bool:
     """Review one candidate and return whether its head now needs no further review."""
@@ -1495,13 +1544,14 @@ def review_candidate(
     except RuntimeError as err:
         print(f"FAILED  {cand.repo}#{cand.number}: {err}", file=sys.stderr)
         return False
-    deferred = outcome.skipped and checks_pending(head_runs(cand.repo, state.head))
-    if outcome.skipped and not deferred:
-        record_skip(cache / SKIP_LEDGER, cand, state, skips)
-    if deferred:
-        record_deferral(cache / DEFER_LEDGER, cand, state, deferrals if deferrals is not None else {})
-    if not args.dry_run:
-        record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name)
+    deferred, parked = track_outcome(
+        cand,
+        state,
+        outcome,
+        cache=cache,
+        skips=skips,
+        deferrals=deferrals if deferrals is not None else {},
+    )
     if outcome.reason:
         ok, reason = False, outcome.reason
     elif post_from_host(args) and not outcome.skipped:
@@ -1513,6 +1563,10 @@ def review_candidate(
         if released:
             print(f"approved  {cand.repo}#{cand.number}  runs={','.join(map(str, released))}", file=sys.stderr)
     status = ("defer" if deferred else "skip") if outcome.skipped else ("ok" if ok else "FAILED")
+    if parked:
+        reason = f"parked after {DEFER_PARK_AFTER} deferrals, CI did not run"
+    if not args.dry_run:
+        record_wait(cache / WAITS_FILE, cand, owed, cycle=log_dir.name, outcome=status)
     detail = f"  {reason}" if reason else ""
     print(f"{status}  {cand.repo}#{cand.number}  {label}  log={outcome.log}{detail}", file=sys.stderr)
     return ok
@@ -1527,7 +1581,7 @@ def review_selected(
     login: str,
     skips: dict[str, str],
     cache: Path,
-    deferrals: dict[str, dict[str, str]] | None = None,
+    deferrals: dict[str, dict[str, Any]] | None = None,
 ) -> int:
     """Review the selected PRs serially and return the number of failures."""
     roots = [Path(root).expanduser() for root in args.roots] or list(DEFAULT_ROOTS)
@@ -1535,7 +1589,7 @@ def review_selected(
     log_dir = Path(args.log_dir).expanduser() if args.log_dir else cache / "logs"
     states = {(facts.repo, facts.number): facts.state for facts in found}
     facts_by_pr = {(facts.repo, facts.number): facts for facts in found}
-    counts, reviewed = review_counts(cache / WAITS_FILE)
+    counts, posted, attempts = review_counts(cache / WAITS_FILE)
     authors = {(facts.repo, facts.number): facts.author for facts in found}
     per_author: dict[str, int] = {}
     for key, n in counts.items():
@@ -1547,9 +1601,15 @@ def review_selected(
     for cand in selected:
         # Shards share the ledger and review in parallel, so the count is re-read before each head: a
         # single read at cycle start let three shards overshoot the cap by a full cycle each.
-        counts, reviewed = review_counts(cache / WAITS_FILE)
-        if reviewed >= QUOTA_GLOBAL:
+        counts, posted, attempts = review_counts(cache / WAITS_FILE)
+        if posted >= QUOTA_GLOBAL:
             print(f"stop  global quota {QUOTA_GLOBAL} reviews in {QUOTA_WINDOW_HOURS}h reached", file=sys.stderr)
+            break
+        if attempts >= QUOTA_ATTEMPTS_GLOBAL:
+            print(
+                f"stop  attempt ceiling {QUOTA_ATTEMPTS_GLOBAL} sessions in {QUOTA_WINDOW_HOURS}h reached",
+                file=sys.stderr,
+            )
             break
         facts = facts_by_pr.get((cand.repo, cand.number))
         reason = quota_reason(counts, cand, facts.changed_lines if facts else 0)

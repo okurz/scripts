@@ -215,9 +215,9 @@ def test_record_wait_appends_the_class_the_cycle_and_the_wait(sut, tmp_path):
         now="2026-11-25T00:00:00Z",
     )
     assert path.read_text().splitlines() == [
-        "# v2 stamp,repo,number,cycle,class,owed_since,wait_seconds",
-        "2026-11-25T00:00:00Z,os-autoinst/openQA,7779,20261126-111041-000,C1,2026-11-20T00:00:00Z,432000",
-        "2026-11-25T00:00:00Z,os-autoinst/openQA,7775,20261126-111041-000,C4,2026-08-19T00:00:00Z,8467200",
+        "# v3 stamp,repo,number,cycle,class,owed_since,wait_seconds,outcome",
+        "2026-11-25T00:00:00Z,os-autoinst/openQA,7779,20261126-111041-000,C1,2026-11-20T00:00:00Z,432000,ok",
+        "2026-11-25T00:00:00Z,os-autoinst/openQA,7775,20261126-111041-000,C4,2026-08-19T00:00:00Z,8467200,ok",
     ]
 
 
@@ -227,7 +227,7 @@ def test_record_wait_keeps_the_header_and_the_newest_rows_when_trimming(sut, tmp
     for number in range(1, 6):
         sut.record_wait(path, make_candidate(sut, number=number), ("C1", "2026-11-20T00:00:00Z"), cycle="c")
     lines = path.read_text().splitlines()
-    assert lines[0].startswith("# v2")
+    assert lines[0].startswith("# v3")
     assert [line.split(",")[2] for line in lines[1:]] == ["4", "5"]
 
 
@@ -1027,8 +1027,8 @@ def patch_cycle(sut, mocker, facts, *, checkouts=None):
         mocker.patch.object(sut, "discover_checkouts", return_value=checkouts)
 
 
-def ledger_row(sut, *, stamp=None, repo="os-autoinst/openQA", number=1, cls="C1"):
-    return f"{stamp or sut.stamp_now()},{repo},{number},cycle-1,{cls},2026-11-15T00:00:00Z,60"
+def ledger_row(sut, *, stamp=None, repo="os-autoinst/openQA", number=1, cls="C1", outcome="ok"):
+    return f"{stamp or sut.stamp_now()},{repo},{number},cycle-1,{cls},2026-11-15T00:00:00Z,60,{outcome}"
 
 
 def write_ledger(sut, cache, rows):
@@ -1062,13 +1062,13 @@ def test_review_counts_reads_the_window_from_the_ledger(sut, tmp_path):
         + "\n",
         encoding="utf-8",
     )
-    counts, total = sut.review_counts(path)
+    counts, posted, attempts = sut.review_counts(path)
     assert counts == {("os-autoinst/openQA", 1): 2, ("os-autoinst/openQA", 2): 1}
-    assert total == 3
+    assert (posted, attempts) == (3, 3)
 
 
 def test_review_counts_tolerates_a_missing_ledger(sut, tmp_path):
-    assert sut.review_counts(tmp_path / "absent.csv") == ({}, 0)
+    assert sut.review_counts(tmp_path / "absent.csv") == ({}, 0, 0)
 
 
 def test_main_reviews_a_pr_just_below_the_per_pr_cap(sut, tmp_path, mocker, cache):
@@ -1101,7 +1101,7 @@ def test_main_does_not_let_recheck_bypass_the_cap(sut, tmp_path, mocker, cache, 
 def test_cycle_re_reads_the_quota_before_each_head(sut, tmp_path, mocker, cache, capsys):
     """A shard's own rows are not the only ones: another shard can exhaust the cap between heads."""
     write_ledger(sut, cache, [])
-    counts = mocker.patch.object(sut, "review_counts", return_value=({}, sut.QUOTA_GLOBAL))
+    counts = mocker.patch.object(sut, "review_counts", return_value=({}, sut.QUOTA_GLOBAL, sut.QUOTA_GLOBAL))
     run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
     err = capsys.readouterr().err
     assert run_review.call_count == 0
@@ -2253,10 +2253,13 @@ def test_deferral_active_is_false_without_a_record(sut):
 
 def test_deferral_ledger_round_trip_and_malformed_cache(sut, tmp_path):
     path = tmp_path / "deferred.json"
-    deferrals = {"o/r#7": {"head": "abc", "at": "2026-11-30T11:00:00Z"}}
+    deferrals = {"o/r#7": {"head": "abc", "at": "2026-11-30T11:00:00Z", "count": 1}}
     sut.save_deferrals(path, deferrals)
 
     assert sut.load_deferrals(path) == deferrals
+
+    path.write_text('{"o/r#7": {"head": "abc", "at": "2026-11-30T11:00:00Z"}}', encoding="utf-8")
+    assert sut.load_deferrals(path)["o/r#7"]["count"] == 1
 
     path.write_text('{"o/r#7": "not a row", "o/r#8": {"head": 1}}', encoding="utf-8")
     assert sut.load_deferrals(path) == {}
@@ -2268,6 +2271,56 @@ def test_deferral_ledger_round_trip_and_malformed_cache(sut, tmp_path):
     assert sut.load_deferrals(path) == {}
 
 
+def test_record_deferral_counts_repeats_of_one_head(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "stamp_now", return_value="2026-11-30T11:00:00Z")
+    path = tmp_path / "deferred.json"
+    deferrals: dict[str, dict[str, Any]] = {}
+    candidate = make_candidate(sut, number=744, repo="o/r")
+
+    sut.record_deferral(path, candidate, make_state(sut, head="abc"), deferrals)
+    sut.record_deferral(path, candidate, make_state(sut, head="abc"), deferrals)
+    assert deferrals["o/r#744"]["count"] == 2
+
+    sut.record_deferral(path, candidate, make_state(sut, head="def"), deferrals)
+    assert deferrals["o/r#744"] == {"head": "def", "at": "2026-11-30T11:00:00Z", "count": 1}
+
+
+def test_ledger_rows_without_an_outcome_count_as_attempts_only(sut, tmp_path):
+    path = tmp_path / sut.WAITS_FILE
+    write_ledger(sut, tmp_path, [ledger_row(sut, number=1, outcome="defer")])
+    assert sut.review_counts(path) == ({}, 0, 1)
+
+
+def test_main_stops_at_the_attempt_ceiling(sut, tmp_path, mocker, cache, capsys):
+    write_ledger(sut, cache, [ledger_row(sut, number=n, outcome="defer") for n in range(sut.QUOTA_ATTEMPTS_GLOBAL)])
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    err = capsys.readouterr().err
+    assert run_review.call_count == 0
+    assert f"stop  attempt ceiling {sut.QUOTA_ATTEMPTS_GLOBAL} sessions in 24h reached" in err
+
+
+def test_a_head_is_parked_after_repeated_deferrals(sut, tmp_path, mocker, cache, capsys):
+    facts = make_facts(sut, number=1)
+    write_ledger(sut, cache, [])
+    sut.save_deferrals(
+        cache / sut.DEFER_LEDGER,
+        {"os-autoinst/openQA#1": {"head": facts.state.head, "at": sut.stamp_hours_ago(2), "count": 2}},
+    )
+    patch_cycle(sut, mocker, [facts], checkouts={"os-autoinst/openQA": tmp_path})
+    mocker.patch.object(sut, "pause")
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut, head=facts.state.head))
+    mocker.patch.object(sut, "checks_pending", return_value=True)
+    run_review = mocker.patch.object(
+        sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True, log="/log/1")
+    )
+    sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs")])
+    err = capsys.readouterr().err
+    assert run_review.call_count == 1
+    assert "skip  os-autoinst/openQA#1" in err
+    assert "parked after 3 deferrals" in err
+    assert sut.load_skips(cache / sut.SKIP_LEDGER)
+
+
 def test_record_deferral_keys_the_head_and_stamps_it(sut, tmp_path, mocker):
     mocker.patch.object(sut, "stamp_now", return_value="2026-11-30T11:00:00Z")
     path = tmp_path / "deferred.json"
@@ -2275,7 +2328,7 @@ def test_record_deferral_keys_the_head_and_stamps_it(sut, tmp_path, mocker):
 
     sut.record_deferral(path, make_candidate(sut, number=744, repo="o/r"), make_state(sut, head="abc"), deferrals)
 
-    assert deferrals == {"o/r#744": {"head": "abc", "at": "2026-11-30T11:00:00Z"}}
+    assert deferrals == {"o/r#744": {"head": "abc", "at": "2026-11-30T11:00:00Z", "count": 1}}
     assert sut.load_deferrals(path) == deferrals
 
 
