@@ -47,20 +47,25 @@ quota_state() {
 import datetime
 import sys
 
+# The cap counts posted reviews, exactly like review-bot-batch: only a v3 row with the ok outcome
+# posted one, and a v1/v2 row predates the outcome column.
 ledger, cap, hours = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 now = datetime.datetime.now(datetime.UTC)
-seen = 0
+posted = 0
 for line in open(ledger, encoding="utf-8"):
     if line.startswith("#") or not line.strip():
         continue
+    fields = line.split(",")
+    if len(fields) != 8 or fields[7].strip() != "ok":
+        continue
     try:
-        stamp = datetime.datetime.fromisoformat(line.split(",")[0])
+        stamp = datetime.datetime.fromisoformat(fields[0])
     except ValueError:
         continue
     if (now - stamp).total_seconds() < hours * 3600:
-        seen += 1
-print(f"{seen}/{cap} reviews in {hours}h")
-sys.exit(0 if seen >= cap else 1)
+        posted += 1
+print(f"{posted}/{cap} posted reviews in {hours}h")
+sys.exit(0 if posted >= cap else 1)
 PY
 }
 
