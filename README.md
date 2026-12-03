@@ -168,6 +168,31 @@ measured line plus the `ok`/`skip`/`defer`/`FAILED` and census counters to the `
 plan that owns it; the open work is `tasks/011_census_survives_heavy_search_502.md` and
 `tasks/012_classify_session_outcome_not_api_visibility.md`.
 
+### Operating the loop from a fresh session
+
+The loop runs detached, so a new session neither owns nor disturbs it. Read before acting:
+
+```bash
+ps -eo pid,args | grep 'review-loop-supervis[e]'          # exactly one supervisor, or none
+tail -5 /tmp/cycle.log                                    # census:, ok/skip/defer/withheld/FAILED, done:
+tail -3 /tmp/supervise.out                                # restart lines and quota idles
+for p in ok skip defer withheld FAILED; do printf '%s %s\n' "$p" "$(grep -cE "^$p " /tmp/cycle.log)"; done
+ls -td /var/tmp/review-bot/*/ | head -1                    # the cycle in flight, one log per pull request
+```
+
+- Never start a second supervisor or batch: every shard holds `flock` on `/tmp/slice.pid.<n>.lock`,
+  and a duplicated shard reviews the same pull request twice (`openSUSE/qem-bot#699`, hidden as
+  `duplicate`).
+- Stop with `kill -TERM <supervisor>`: it terminates the shards it started, so a restart cannot
+  orphan one. Restart with the command above whenever the code changed.
+- Per-PR evidence: `<cycle>/<repo>-<n>.log` (the session's own output, including why it withheld or
+  deferred) and the matching `.report.md`.
+- Ledgers under `~/.cache/review-bot/`: `waits.csv` (one row per session with its outcome, and the
+  quota that only counts posted reviews), `skipped.json` (parked heads, back when the head moves or
+  with `--recheck`), `deferred.json` (heads whose CI has not run).
+- `review-loop-record "<finding>"` appends the measured line plus the loop counters to the
+  `## Findings log` of the plan that owns it.
+
 ## Development and testing
 
 Python dependencies and virtual environments are managed using [uv](https://github.com/astral-sh/uv).
