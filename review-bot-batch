@@ -1545,6 +1545,9 @@ def review_selected(
         print(f"quota  author {author}  {n} review(s) in {QUOTA_WINDOW_HOURS}h", file=sys.stderr)
     failures = 0
     for cand in selected:
+        # Shards share the ledger and review in parallel, so the count is re-read before each head: a
+        # single read at cycle start let three shards overshoot the cap by a full cycle each.
+        counts, reviewed = review_counts(cache / WAITS_FILE)
         if reviewed >= QUOTA_GLOBAL:
             print(f"stop  global quota {QUOTA_GLOBAL} reviews in {QUOTA_WINDOW_HOURS}h reached", file=sys.stderr)
             break
@@ -1567,7 +1570,6 @@ def review_selected(
             facts=facts_by_pr.get((cand.repo, cand.number)),
         ):
             failures += 1
-        reviewed += 1
     return failures
 
 

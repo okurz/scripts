@@ -1098,6 +1098,17 @@ def test_main_does_not_let_recheck_bypass_the_cap(sut, tmp_path, mocker, cache, 
     assert "quota" in capsys.readouterr().err
 
 
+def test_cycle_re_reads_the_quota_before_each_head(sut, tmp_path, mocker, cache, capsys):
+    """A shard's own rows are not the only ones: another shard can exhaust the cap between heads."""
+    write_ledger(sut, cache, [])
+    counts = mocker.patch.object(sut, "review_counts", return_value=({}, sut.QUOTA_GLOBAL))
+    run_review = review_one(sut, mocker, tmp_path, make_facts(sut, number=1))
+    err = capsys.readouterr().err
+    assert run_review.call_count == 0
+    assert f"stop  global quota {sut.QUOTA_GLOBAL} reviews in 24h reached" in err
+    assert counts.call_count >= 2
+
+
 def test_main_stops_the_cycle_at_the_global_cap(sut, tmp_path, mocker, cache, capsys):
     rows = [ledger_row(sut, number=n) for n in range(1000, 1000 + sut.QUOTA_GLOBAL)]
     write_ledger(sut, cache, rows)
