@@ -98,6 +98,13 @@ stop_shards() {
 }
 trap stop_shards TERM INT
 
+# bash runs a trap only after the foreground command returns, and a plain `sleep 1200` would swallow a
+# TERM for up to twenty minutes; waiting on a background child lets the trap fire at once.
+nap() {
+    sleep "$1" &
+    wait $!
+}
+
 deadline=$(( $(date +%s) + minutes * 60 ))
 started=$(date +%H:%M)
 launches=0
@@ -106,7 +113,7 @@ replaced=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
     if note=$(quota_state); then
         echo "quota-blocked at $(date +%H:%M) (${note}), idling 1200s"
-        sleep 1200
+        nap 1200
         continue
     fi
     for n in $(seq 1 "$shards"); do
@@ -117,7 +124,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
         launches=$((launches + 1))
         launch "$n"
     done
-    sleep 60
+    nap 60
 done
 
 running=0
