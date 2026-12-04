@@ -186,6 +186,12 @@ def parse_label(label: str) -> PullRef:
     return PullRef(repo=repo, number=int(number))
 
 
+def validate_only(only: Sequence[str]) -> None:
+    """Fail on an unparsable reference before a token is read or a client is built."""
+    for label in only:
+        parse_label(label)
+
+
 def pull_label(pull: dict[str, Any]) -> str:
     """Return the repo!number reference of a snapshot."""
     return f"{pull['repo']}!{pull['number']}"
@@ -1161,6 +1167,7 @@ def main(
     if input_path is not None and (approve or merge):
         typer.echo("error: --input replays without a client, so it cannot approve or merge", err=True)
         raise typer.Exit(code=2)
+    validate_only(only)
     orgs_used = orgs or list(DEFAULT_ORGS)
     policy = Policy(
         actor=actor,

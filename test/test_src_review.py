@@ -129,6 +129,16 @@ def test_parse_label_rejects_anything_else(sut, label):
     assert "--only expects owner/repo!number" in result.output
 
 
+def test_a_bad_only_label_fails_before_the_token_is_read(sut, mocker):
+    load_token = mocker.patch.object(sut, "load_token", side_effect=AssertionError("token read"))
+
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--only", "perl-Data-Dump!1"])
+
+    assert result.exit_code == 2
+    assert "--only expects owner/repo!number" in result.output
+    load_token.assert_not_called()
+
+
 def test_refs_from_search_keeps_only_the_orgs_queue(sut, mocker):
     items = [
         {"repository": {"full_name": "perl/perl-Event"}, "number": 1},
