@@ -26,8 +26,15 @@ def tracked_python_files() -> list[str]:
 
 
 def is_python(name: str) -> bool:
-    """Return whether a tracked path is Python, by suffix or by its python shebang."""
-    head = (ROOT / name).read_text(encoding="utf-8", errors="ignore").split("\n", 1)[0]
+    """Return whether a tracked path is Python, by suffix or by its python shebang.
+
+    A tracked symlink into an untracked file is legitimate here and dangles in a fresh clone, so a
+    path that is not a regular file is not Python rather than an error.
+    """
+    path = ROOT / name
+    if not path.is_file():
+        return False
+    head = path.read_text(encoding="utf-8", errors="ignore").split("\n", 1)[0]
     return name.endswith(".py") or head.startswith(PYTHON_SHEBANGS)
 
 

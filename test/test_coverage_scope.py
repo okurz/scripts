@@ -34,6 +34,13 @@ def test_is_python_accepts_a_suffix_and_a_shebang(tmp_path, monkeypatch):
     assert coverage_scope.is_python("shell") is False
 
 
+def test_is_python_rejects_a_dangling_symlink(tmp_path, monkeypatch):
+    monkeypatch.setattr(coverage_scope, "ROOT", tmp_path)
+    (tmp_path / "unison").symlink_to(tmp_path / "untracked-binary")
+
+    assert coverage_scope.is_python("unison") is False
+
+
 def summary(*, missing: int = 0, partial: int = 0) -> dict:
     return {"summary": {"missing_lines": missing, "num_partial_branches": partial}}
 
