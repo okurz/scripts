@@ -384,6 +384,19 @@ def test_normalize_cpan_version_reports_a_perl_failure(sut, fake_subprocess):
         sut.normalize_cpan_version("1.28")
 
 
+def test_normalize_cpan_version_reports_a_missing_perl(sut, mocker):
+    mocker.patch.object(sut.subprocess, "run", side_effect=FileNotFoundError)
+
+    with pytest.raises(sut.UnparsableError, match=r"cannot normalize 1.28: perl is not installed"):
+        sut.normalize_cpan_version("1.28")
+
+
+def test_obs_read_is_empty_without_osc(sut, mocker):
+    mocker.patch.object(sut.subprocess, "run", side_effect=FileNotFoundError)
+
+    assert not sut.obs_read("results", "home:okurz:perl-Foo")
+
+
 def test_normalize_cpan_version_is_one_shell_seam(sut, fake_subprocess):
     fake_subprocess.on(["perl", "-Mversion"], stdout="v1.280.0\n")
 

@@ -381,8 +381,11 @@ def build_url(pull: dict[str, Any]) -> str:
 
 
 def obs_read(*args: str) -> str:
-    """Return the stdout of one read-only osc call, or an empty string when osc fails."""
-    completed = subprocess.run(["osc", *args], capture_output=True, text=True, check=False)
+    """Return the stdout of one read-only osc call, or an empty string when osc fails or is absent."""
+    try:
+        completed = subprocess.run(["osc", *args], capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        return ""
     return completed.stdout if completed.returncode == 0 else ""
 
 
@@ -443,12 +446,16 @@ def comment_build_problem(pull: dict[str, Any]) -> str | None:
 
 def normalize_cpan_version(cpan_version: str) -> str:
     """Return the rpm-ordered version of a CPAN version, as cpanspec writes it (`1.28` -> `1.280.0`)."""
-    completed = subprocess.run(
-        ["perl", "-Mversion", "-e", "print version->parse($ARGV[0])->normal", cpan_version],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["perl", "-Mversion", "-e", "print version->parse($ARGV[0])->normal", cpan_version],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        msg = f"cannot normalize {cpan_version}: perl is not installed"
+        raise UnparsableError(msg) from None
     if completed.returncode:
         msg = f"cannot normalize {cpan_version}: {completed.stderr.strip()}"
         raise UnparsableError(msg)
