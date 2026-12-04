@@ -89,6 +89,20 @@ DEFAULT_INTERVAL = 300.0
 REVIEW_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "COMMENTED"})
 REVIEW_ENTRY_FIELDS = 3
 JQ_REVIEWS = '.[] | "\\(.user.login)\\t\\(.state)\\t\\(.commit_id)"'
+DISMISS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      reviews(last: 100) { nodes { id state commit { oid } viewerDidAuthor } }
+    }
+  }
+}"""
+DISMISS_MUTATION = """mutation($review: ID!, $message: String!) {
+  dismissPullRequestReview(input: {pullRequestReviewId: $review, message: $message}) {
+    pullRequestReview { state }
+  }
+}"""
+DISMISS_MESSAGE = "Lifted as superseded: this review judges {commit}, the head {head} carries a newer verdict."
 SKIP_MARKER = "--- REVIEW SKIPPED"
 DEFER_MARKER = "--- REVIEW DEFERRED"
 WITHHELD_MARKER = "--- REVIEW WITHHELD"
@@ -1384,6 +1398,57 @@ def approve_after_post(cand: Candidate, facts: PrFacts, log_dir: Path, *, dry_ru
     return approve_held_runs(facts, verdict=verdict, dry_run=dry_run)
 
 
+def graphql_call(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+    """Run one GraphQL call as the bot and return its ``data`` mapping."""
+    args = [gh_as_bot(), "api", "graphql", "-f", f"query={query}"]
+    for name, value in variables.items():
+        args += ["-F" if isinstance(value, int) else "-f", f"{name}={value}"]
+    res = run(args)
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip()[:120])
+    payload = json.loads(res.stdout or "{}")
+    if payload.get("errors"):
+        raise RuntimeError(payload["errors"][0].get("message", ""))
+    return payload.get("data") or {}
+
+
+def stale_blocks(pull: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the bot's own requests for changes that judge a commit the head has left.
+
+    GitHub keeps a request for changes until the same reviewer approves or dismisses that review, so
+    a later comment on a new head leaves the old block standing over code that no longer exists.
+    """
+    head = pull.get("headRefOid", "")
+    return [
+        review
+        for review in (pull.get("reviews") or {}).get("nodes") or []
+        if review.get("viewerDidAuthor")
+        and review.get("state") == "CHANGES_REQUESTED"
+        and (review.get("commit") or {}).get("oid") != head
+    ]
+
+
+def dismiss_superseded(cand: Candidate) -> list[str]:
+    """Lift the bot's own blocks on older commits, returning what did not lift."""
+    owner, _, name = cand.repo.partition("/")
+    try:
+        data = graphql_call(DISMISS_QUERY, {"owner": owner, "name": name, "number": cand.number})
+        pull = (data.get("repository") or {}).get("pullRequest") or {}
+        blocks = stale_blocks(pull)
+        head = pull.get("headRefOid", "")
+    except (RuntimeError, ValueError, KeyError) as err:
+        return [f"cannot read the reviews: {err}"]
+    failures = []
+    for block in blocks:
+        commit = (block.get("commit") or {}).get("oid", "")
+        message = DISMISS_MESSAGE.format(commit=commit[:8], head=head[:8])
+        try:
+            graphql_call(DISMISS_MUTATION, {"review": block["id"], "message": message})
+        except (RuntimeError, ValueError, KeyError) as err:
+            failures.append(f"dismiss {block['id']} failed: {err}")
+    return failures
+
+
 def confirm_posted(cand: Candidate, login: str, outcome: ReviewOutcome, *, dry_run: bool) -> tuple[bool, str]:
     """Return whether the review is visible on the head, and why not when it is not.
 
@@ -1402,6 +1467,8 @@ def confirm_posted(cand: Candidate, login: str, outcome: ReviewOutcome, *, dry_r
             reason = str(err)
             continue
         if state.reviewed_on_head:
+            for failure in dismiss_superseded(cand):
+                print(f"warn {cand.repo}#{cand.number}: {failure}")
             return True, ""
         reason = f"review not visible on {state.head}"
     return False, reason
