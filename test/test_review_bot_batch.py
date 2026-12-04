@@ -87,7 +87,7 @@ def test_census_scopes_cover_owners_and_repos(sut):
     ]
 
 
-def census_node(*, reviews: str = "", head: str = "h1") -> dict[str, Any]:
+def census_node(*, reviews: str = "", comments: str = "", head: str = "h1") -> dict[str, Any]:
     return {
         "number": 7779,
         "title": "A change",
@@ -99,6 +99,7 @@ def census_node(*, reviews: str = "", head: str = "h1") -> dict[str, Any]:
         "author": {"login": "okurz"},
         "commits": {"nodes": [{"commit": {"committedDate": "2026-11-25T22:41:16Z"}}]},
         "reviews": {"nodes": json.loads(reviews or "[]")},
+        "comments": {"nodes": json.loads(comments or "[]")},
     }
 
 
@@ -123,6 +124,29 @@ def test_facts_from_node_reads_head_reviews_and_author(sut):
     assert facts.candidate.slug == "os-autoinst-openQA-7779"
     assert facts.state.has_bot_block is True
     assert facts.state.blocked_on_head is False
+
+
+def test_facts_from_node_keeps_the_bots_own_comments_out_of_the_human_activity(sut):
+    node = census_node(
+        reviews=json.dumps([bot_review("COMMENTED", "h1", "2026-12-03T10:13:29Z")]),
+        comments=json.dumps([
+            {"author": {"login": "os-autoinst-review"}, "createdAt": "2026-12-03T11:12:56Z"},
+            {"author": {"login": "perlpunk"}, "createdAt": "2026-11-30T08:00:00Z"},
+        ]),
+    )
+    facts = sut.facts_from_node(node, "os-autoinst-review")
+    assert facts.human_activity_at == "2026-11-30T08:00:00Z"
+
+
+def test_facts_from_node_reads_the_human_activity_from_reviews_too(sut):
+    node = census_node(
+        reviews=json.dumps([
+            bot_review("COMMENTED", "h1", "2026-12-03T10:13:29Z"),
+            bot_review("CHANGES_REQUESTED", "h1", "2026-12-04T09:00:00Z", login="asmorodskyi"),
+        ])
+    )
+    facts = sut.facts_from_node(node, "os-autoinst-review")
+    assert facts.human_activity_at == "2026-12-04T09:00:00Z"
 
 
 def test_census_pages_until_the_scope_is_exhausted(sut, mocker):
@@ -158,6 +182,7 @@ def make_facts(
     head="h1",
     head_at="2026-11-15T00:00:00Z",
     reviews=(),
+    human="",
 ):
     return sut.PrFacts(
         repo=repo,
@@ -170,6 +195,7 @@ def make_facts(
         head_at=head_at,
         is_draft=draft,
         bot_reviews=tuple(sut.BotReview(state, commit, submitted) for state, commit, submitted in reviews),
+        human_activity_at=human,
         human_reviewers=0,
     )
 
@@ -187,11 +213,45 @@ def test_obligation_c1_when_the_bot_only_commented_on_an_older_head(sut):
     assert sut.obligation(facts, cutoff=CUTOFF) == ("C1", "2026-11-15T00:00:00Z")
 
 
-def test_obligation_c2_when_activity_follows_the_verdict_on_the_head(sut):
+def test_obligation_c2_when_a_human_comment_follows_the_verdict_on_the_head(sut):
     facts = make_facts(
-        sut, head="h1", updated="2026-11-20T00:00:00Z", reviews=[("APPROVED", "h1", "2026-11-15T00:00:00Z")]
+        sut,
+        head="h1",
+        updated="2026-11-20T00:00:00Z",
+        human="2026-11-20T00:00:00Z",
+        reviews=[("APPROVED", "h1", "2026-11-15T00:00:00Z")],
     )
     assert sut.obligation(facts, cutoff=CUTOFF) == ("C2", "2026-11-15T00:00:00Z")
+
+
+def test_obligation_is_none_when_only_the_bot_moved_the_pr_after_its_verdict(sut):
+    facts = make_facts(
+        sut,
+        head="h1",
+        updated="2026-12-03T11:12:56Z",
+        reviews=[("CHANGES_REQUESTED", "h1", "2026-11-24T05:29:27Z"), ("COMMENTED", "h1", "2026-12-03T10:13:29Z")],
+    )
+    assert sut.obligation(facts, cutoff=CUTOFF) is None
+
+
+def test_obligation_is_none_when_the_human_activity_precedes_the_verdict(sut):
+    facts = make_facts(
+        sut,
+        head="h1",
+        human="2026-11-14T00:00:00Z",
+        reviews=[("APPROVED", "h1", "2026-11-15T00:00:00Z")],
+    )
+    assert sut.obligation(facts, cutoff=CUTOFF) is None
+
+
+def test_obligation_prefers_c1_over_a_human_comment_on_an_older_head(sut):
+    facts = make_facts(
+        sut,
+        head="h2",
+        human="2026-11-20T00:00:00Z",
+        reviews=[("CHANGES_REQUESTED", "h1", "2026-11-15T00:00:00Z")],
+    )
+    assert sut.obligation(facts, cutoff=CUTOFF) == ("C1", "2026-11-15T00:00:00Z")
 
 
 def test_obligation_is_none_when_the_verdict_covers_the_head(sut):
@@ -1777,6 +1837,7 @@ def test_main_forces_comment_when_the_bot_already_requested_changes(sut, tmp_pat
     blocked = make_facts(
         sut,
         updated="2026-11-20T00:00:00Z",
+        human="2026-11-20T00:00:00Z",
         reviews=[("CHANGES_REQUESTED", "h1", "2026-11-15T00:00:00Z")],
     )
     patch_cycle(sut, mocker, [blocked], checkouts={"os-autoinst/openQA": tmp_path})
@@ -1849,7 +1910,10 @@ def test_select_owed_holds_the_reserves_back_from_a_flood_of_urgent_work(sut):
     moved = [("CHANGES_REQUESTED", "old", "2026-11-01T00:00:00Z")]
     quiet = [("APPROVED", "h1", "2026-11-01T00:00:00Z")]
     facts = [make_facts(sut, number=n, reviews=moved) for n in range(1, 7)]
-    facts.extend(make_facts(sut, number=n, updated="2026-11-20T00:00:00Z", reviews=quiet) for n in range(10, 18))
+    facts.extend(
+        make_facts(sut, number=n, updated="2026-11-20T00:00:00Z", human="2026-11-20T00:00:00Z", reviews=quiet)
+        for n in range(10, 18)
+    )
     facts.extend((
         make_facts(sut, number=30, created="2026-11-10T00:00:00Z"),
         make_facts(sut, number=40, created="2026-08-19T00:00:00Z"),

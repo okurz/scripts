@@ -3,7 +3,7 @@
 
 Reads every open PR of the scope with one GraphQL census (100 PRs per call), keeps the ones the
 bot owes a review, and ranks them by the age of that obligation: C1 a head the bot's last decisive
-review does not cover, C2 activity after a verdict on the current head, C3 never reviewed and
+review does not cover, C2 human activity after a verdict on the current head, C3 never reviewed and
 fresh, C4 never reviewed and stale, C5 nothing owed but asked for with ``--recheck``. A cycle
 fills its slots by class with reserved slots for C3/C4 so no class starves, and appends the wait
 per PR to ``<cache>/waits.csv``. Drafts, bot-authored PRs and heads the bot already covered are
@@ -130,6 +130,7 @@ CENSUS_QUERY = """query($q: String!, $cursor: String) {
       authorAssociation
       commits(last: 1) { nodes { commit { committedDate } } }
       reviews(last: 100) { nodes { author { login } state submittedAt commit { oid } } }
+      comments(last: 30) { nodes { author { login } createdAt } }
     } }
   }
 }"""
@@ -190,6 +191,7 @@ class PrFacts:
     head_at: str
     is_draft: bool = False
     bot_reviews: tuple[BotReview, ...] = ()
+    human_activity_at: str = ""
     human_reviewers: int = 0
     additions: int = 0
     deletions: int = 0
@@ -304,6 +306,21 @@ def census_scopes(owners: list[str], repos: list[str]) -> list[str]:
     return [*scopes, *(f"repo:{repo} is:pr is:open archived:false" for repo in repos)]
 
 
+def latest_human_activity(node: dict[str, Any], login: str) -> str:
+    """Return the newest stamp of a review or comment written by someone other than the bot.
+
+    The bot's own review comments and replies move the PR's ``updatedAt`` without anybody having
+    answered, so the obligation is derived from the timeline entries that carry an author instead.
+    """
+    stamps = [
+        item.get(field) or ""
+        for kind, field in (("reviews", "submittedAt"), ("comments", "createdAt"))
+        for item in (node.get(kind) or {}).get("nodes") or []
+        if (item.get("author") or {}).get("login") != login
+    ]
+    return max((stamp for stamp in stamps if stamp), default="")
+
+
 def facts_from_node(node: dict[str, Any], login: str) -> PrFacts:
     """Build the facts of one census node, keeping only the reviews of ``login`` as the bot's own."""
     reviews = [
@@ -331,6 +348,7 @@ def facts_from_node(node: dict[str, Any], login: str) -> PrFacts:
             for review, who in zip(reviews, logins, strict=True)
             if who == login
         ),
+        human_activity_at=latest_human_activity(node, login),
         human_reviewers=len({who for who in logins if who not in {login, author} and not who.endswith("[bot]")}),
         additions=int(node.get("additions") or 0),
         deletions=int(node.get("deletions") or 0),
@@ -354,7 +372,7 @@ def parse_pr_spec(spec: str, repos: list[str]) -> tuple[str, int]:
 
 def facts_for_pr(repo: str, number: int, login: str) -> PrFacts:
     """Read one PR's facts directly, so a fixed sample needs no census."""
-    fields = "number,title,author,isDraft,createdAt,updatedAt,headRefOid,additions,deletions,reviews,commits"
+    fields = "number,title,author,isDraft,createdAt,updatedAt,headRefOid,additions,deletions,reviews,comments,commits"
     res = run([gh_as_bot(), "pr", "view", str(number), "-R", repo, "--json", fields])
     if res.returncode != 0:
         msg = f"cannot read {repo}#{number}: {res.stderr.strip()}"
@@ -374,6 +392,7 @@ def facts_for_pr(repo: str, number: int, login: str) -> PrFacts:
         "repository": {"nameWithOwner": repo},
         "commits": {"nodes": [{"commit": commits[-1]}]} if commits else {"nodes": []},
         "reviews": {"nodes": view.get("reviews") or []},
+        "comments": {"nodes": view.get("comments") or []},
     }
     return facts_from_node(node, login)
 
@@ -484,13 +503,17 @@ def format_wait(seconds: float) -> str:
 def obligation(facts: PrFacts, *, cutoff: str) -> tuple[str, str] | None:
     """Return the urgency class of a PR and the moment the bot came to owe it, None when nothing is owed.
 
-    C1 is a head the bot's last decisive verdict does not cover, C2 activity after a verdict on this
-    head, C3/C4 a PR the bot never reviewed at all, fresh or stale.
+    C1 is a head the bot's last decisive verdict does not cover, C2 human activity after a verdict on
+    this head, C3/C4 a PR the bot never reviewed at all, fresh or stale.
     """
     decisive = [review for review in facts.bot_reviews if review.state != "COMMENTED"]
     if decisive and decisive[-1].commit != facts.head:
         return "C1", facts.head_at
-    if facts.state.reviewed_on_head and facts.bot_reviews and facts.updated_at > facts.bot_reviews[-1].submitted_at:
+    if (
+        facts.state.reviewed_on_head
+        and facts.bot_reviews
+        and facts.human_activity_at > facts.bot_reviews[-1].submitted_at
+    ):
         return "C2", facts.bot_reviews[-1].submitted_at
     if facts.bot_reviews and not facts.state.reviewed_on_head:
         return "C1", facts.head_at
