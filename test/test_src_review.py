@@ -1,6 +1,7 @@
 """Tests for src-review: queue selection, snapshots, the rule table and corpus replay."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -121,13 +122,21 @@ def test_parse_label_accepts_owner_repo_and_number(sut, label, expected):
     assert ref.label == label
 
 
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def unstyled(text: str) -> str:
+    """Return the text without the styling a rich console adds on a color terminal."""
+    return ANSI.sub("", text)
+
+
 @pytest.mark.parametrize("label", ["perl-Data-Dump!1", "perl/perl-Data-Dump", "perl/perl-Data-Dump!x", "!1", ""])
 def test_parse_label_rejects_anything_else(sut, label, monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
     result = CliRunner().invoke(sut.app, ["--dry-run", "--only", label])
 
     assert result.exit_code == 2
-    assert "--only expects owner/repo!number" in result.output
+    assert "--only expects owner/repo!number" in unstyled(result.output)
 
 
 def test_a_bad_only_label_fails_before_the_token_is_read(sut, mocker, monkeypatch):
@@ -137,7 +146,7 @@ def test_a_bad_only_label_fails_before_the_token_is_read(sut, mocker, monkeypatc
     result = CliRunner().invoke(sut.app, ["--dry-run", "--only", "perl-Data-Dump!1"])
 
     assert result.exit_code == 2
-    assert "--only expects owner/repo!number" in result.output
+    assert "--only expects owner/repo!number" in unstyled(result.output)
     load_token.assert_not_called()
 
 
