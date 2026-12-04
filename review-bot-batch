@@ -297,9 +297,11 @@ def gh_as_bot() -> str:
     return os.environ.get(GH_AS_BOT_ENV) or str(Path(__file__).resolve().parent / "gh-as-bot")
 
 
-def run(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run a command and capture its output without raising on failure."""
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=env)
 
 
 def bot_login() -> str:
@@ -1398,12 +1400,16 @@ def approve_after_post(cand: Candidate, facts: PrFacts, log_dir: Path, *, dry_ru
     return approve_held_runs(facts, verdict=verdict, dry_run=dry_run)
 
 
-def graphql_call(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
-    """Run one GraphQL call as the bot and return its ``data`` mapping."""
+def graphql_call(query: str, variables: dict[str, str | int], *, write: bool = False) -> dict[str, Any]:
+    """Run one GraphQL call as the bot and return its ``data`` mapping.
+
+    ``write`` opens the gh-as-bot gate for the host process, which never carries the flag the sessions
+    get; without it every dismissal would be refused.
+    """
     args = [gh_as_bot(), "api", "graphql", "-f", f"query={query}"]
     for name, value in variables.items():
         args += ["-F" if isinstance(value, int) else "-f", f"{name}={value}"]
-    res = run(args)
+    res = run(args, env={**os.environ, "REVIEW_BOT_POST": "1"} if write else None)
     if res.returncode != 0:
         raise RuntimeError(res.stderr.strip()[:120])
     payload = json.loads(res.stdout or "{}")
@@ -1443,7 +1449,7 @@ def dismiss_superseded(cand: Candidate) -> list[str]:
         commit = (block.get("commit") or {}).get("oid", "")
         message = DISMISS_MESSAGE.format(commit=commit[:8], head=head[:8])
         try:
-            graphql_call(DISMISS_MUTATION, {"review": block["id"], "message": message})
+            graphql_call(DISMISS_MUTATION, {"review": block["id"], "message": message}, write=True)
         except (RuntimeError, ValueError, KeyError) as err:
             failures.append(f"dismiss {block['id']} failed: {err}")
     return failures

@@ -1597,6 +1597,8 @@ def test_dismiss_superseded_dismisses_the_blocks_on_older_commits(sut, mocker):
     assert "dismissPullRequestReview" in mutation[4]
     assert "review=R1" in mutation
     assert "message=Lifted as superseded: this review judges old, the head h1 carries a newer verdict." in mutation
+    assert run.call_args_list[0].kwargs["env"] is None
+    assert run.call_args_list[1].kwargs["env"]["REVIEW_BOT_POST"] == "1"
 
 
 def test_dismiss_superseded_reports_an_unreadable_pull(sut, mocker):
