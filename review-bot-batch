@@ -605,6 +605,28 @@ def skip_key(repo: str, number: int) -> str:
     return f"{repo}#{number}"
 
 
+def skip_record(value: str) -> tuple[str, str]:
+    """Return the head and the recording stamp of one skip ledger value.
+
+    A value without a stamp predates the stamp, so there is no moment to compare human activity with:
+    such a record parks nothing, and the head is owed again if anything about it changed.
+    """
+    head, _, stamp = value.partition("@")
+    return head, stamp
+
+
+def skip_holds(facts: PrFacts, value: str) -> bool:
+    """Report whether a recorded skip still parks the head, given what happened since it was written.
+
+    A human who answers after the bot parked a head makes it owed again: silence is only silent while
+    nobody is talking.
+    """
+    head, stamp = skip_record(value)
+    if head != facts.head:
+        return False
+    return bool(stamp) and facts.human_activity_at <= stamp
+
+
 def load_skips(path: Path) -> dict[str, str]:
     """Read the recorded skip heads, treating a missing or malformed cache as empty."""
     try:
@@ -662,8 +684,8 @@ def deferral_active(row: dict[str, Any] | None, head: str, *, now: datetime, coo
 
 
 def record_skip(path: Path, cand: Candidate, state: PrState, skips: dict[str, str]) -> None:
-    """Remember that this head needs no review; a new head makes the PR eligible again."""
-    skips[skip_key(cand.repo, cand.number)] = state.head
+    """Remember that this head needs no review; a new head or a human's answer makes it eligible again."""
+    skips[skip_key(cand.repo, cand.number)] = f"{state.head}@{stamp_now()}"
     save_skips(path, skips)
 
 
@@ -820,7 +842,8 @@ def owed_work(
         state = facts.state
         if only_blocked and not state.has_bot_block:
             continue
-        if not recheck and skips.get(skip_key(facts.repo, facts.number)) == state.head:
+        skip = skips.get(skip_key(facts.repo, facts.number), "")
+        if not recheck and skip and skip_holds(facts, skip):
             continue
         held = (deferrals or {}).get(skip_key(facts.repo, facts.number))
         if not recheck and deferral_active(held, state.head, now=clock, cooldown=cooldown):

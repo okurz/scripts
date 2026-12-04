@@ -482,10 +482,22 @@ def test_owed_work_only_blocked_keeps_the_bot_block(sut):
 
 
 def test_owed_work_drops_a_head_the_bot_deliberately_skipped(sut):
+    facts = [make_facts(sut, number=1, head="h1", human="2026-11-01T00:00:00Z")]
+    parked = {"os-autoinst/openQA#1": "h1@2026-11-05T00:00:00Z"}
+    assert owed_from(sut, facts, skips=parked)[0] == []
+    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "old@2026-11-05T00:00:00Z"})[0] == [1]
+    assert owed_from(sut, facts, skips=parked, recheck=True)[0] == [1]
+
+
+def test_a_human_answer_after_the_skip_owes_a_review_again(sut):
+    answered = [make_facts(sut, number=1, head="h1", human="2026-11-06T00:00:00Z")]
+    parked = {"os-autoinst/openQA#1": "h1@2026-11-05T00:00:00Z"}
+    assert owed_from(sut, answered, skips=parked)[0] == [1]
+
+
+def test_an_unstamped_skip_parks_nothing(sut):
     facts = [make_facts(sut, number=1, head="h1")]
-    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "h1"})[0] == []
-    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "old"})[0] == [1]
-    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "h1"}, recheck=True)[0] == [1]
+    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "h1"})[0] == [1]
 
 
 def test_owed_work_reports_the_class_and_the_owed_since(sut):
@@ -716,7 +728,9 @@ def test_record_skip_keys_the_head_by_repo_and_number(sut, tmp_path):
     cache = tmp_path / "skipped.json"
     skips: dict[str, str] = {}
     sut.record_skip(cache, make_candidate(sut, number=7, repo="o/r"), make_state(sut, head="abc"), skips)
-    assert sut.load_skips(cache) == {"o/r#7": "abc"}
+    head, stamp = sut.skip_record(sut.load_skips(cache)["o/r#7"])
+    assert head == "abc"
+    assert len(stamp) == len("2026-12-04T20:00:00Z")
 
 
 def test_post_and_confirm_refuses_a_second_review_on_the_same_head(sut, tmp_path, mocker):
@@ -916,7 +930,7 @@ def test_main_records_a_withheld_head_without_posting(sut, tmp_path, mocker, cac
     assert "withheld  os-autoinst/openQA#1" in err
     assert "base64 blob" in err
     assert post.call_count == 0
-    assert sut.load_skips(cache / sut.SKIP_LEDGER) == {"os-autoinst/openQA#1": facts.state.head}
+    assert sut.skip_record(sut.load_skips(cache / sut.SKIP_LEDGER)["os-autoinst/openQA#1"])[0] == facts.state.head
 
 
 def test_review_deferred_detects_the_marker(sut):
@@ -1899,7 +1913,8 @@ def test_main_counts_a_skipped_session_as_ok_and_records_the_head(sut, tmp_path,
     code = sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs")])
     assert code == 0
     assert "skip  os-autoinst/openQA#1" in capsys.readouterr().err
-    assert sut.load_skips(tmp_path / "cache" / "skipped.json") == {"os-autoinst/openQA#1": "abc123"}
+    recorded = sut.load_skips(tmp_path / "cache" / "skipped.json")["os-autoinst/openQA#1"]
+    assert sut.skip_record(recorded)[0] == "abc123"
 
 
 def test_main_marks_an_unposted_session_as_failed(sut, tmp_path, mocker, capsys):
@@ -2453,7 +2468,8 @@ def test_review_candidate_records_a_skip_once_ci_finished(sut, mocker, tmp_path)
         cache=tmp_path,
     )
 
-    assert skips == {"openSUSE/qem-bot#744": "9bf1372"}
+    head, stamp = sut.skip_record(skips["openSUSE/qem-bot#744"])
+    assert (head, len(stamp)) == ("9bf1372", len("2026-12-04T20:00:00Z"))
 
 
 def test_deferral_active_holds_the_same_head_inside_the_cooldown(sut):
