@@ -187,6 +187,7 @@ max-complexity = 9
 "redmine-fetcher" = ["T201"]
 "pr-sweep" = ["S108", "T201"]
 "review-bot-batch" = ["T201", "PLR0913"]
+"review-bot-cleanup" = ["T201", "PLR0913", "PLR0917"]
 "review-sandbox-argv" = [
     "PLR0913",  # the bind list, the env and the cgroup caps are one argv, not six concerns
     "S108",     # S108: the masks name the temp dirs on purpose

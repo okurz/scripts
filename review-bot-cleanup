@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Clean up the review bot's own duplicate reviews, blocks and comments on open pull requests.
+
+Three actions, all of them about state the bot itself created:
+
+- ``supersede``: one head that carries several reviews with a body keeps only the newest verdict, the
+  older bodies are rewritten to a pointer at the keeper so the discussion stops arguing with stale
+  conclusions;
+- ``dismiss``: a ``CHANGES_REQUESTED`` on a commit that is no longer the head is dismissed once the
+  bot has seen the current head, because GitHub keeps that block even after a later ``COMMENT``
+  review and only an approval or a dismissal clears it;
+- ``delete``: a bot comment that a newer bot comment replaces (an older reply in the same thread, a
+  repeated finding on the same line) is deleted; the backup keeps its text, because minimizing it
+  would need a classic token with the ``repo`` scope, which the bot does not have.
+
+A dry run is the default and prints one ``action`` line per planned change; ``--apply`` needs
+``REVIEW_BOT_POST=1`` like every other bot write, because the ``gh-as-bot`` shim refuses otherwise.
+Every body touched by a run is copied to ``<cache>/<stamp>/backup.json`` before the first write, and
+every action is idempotent: a superseded body no longer matches, a dismissed review is no longer
+``CHANGES_REQUESTED`` and a deleted comment is gone.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+BOT_FALLBACK = "os-autoinst-review"
+DEFAULT_OWNERS = ("os-autoinst", "openSUSE")
+GH_AS_BOT_ENV = "REVIEW_BOT_GH_AS_BOT"
+CACHE_DIR = Path.home() / ".cache" / "review-bot" / "cleanup"
+SUPERSEDED = "Superseded by {url}; same head, no code change."
+DISMISSED = "Lifted as superseded: this review judges {commit}, the head {head} carries {url}."
+REPLY_REASON = "older reply in the same thread"
+DUPLICATE_REASON = "repeats a newer bot comment"
+SEARCH_QUERY = """query($q: String!, $cursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $cursor) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest {
+      number headRefOid repository { nameWithOwner }
+      reviews(last: 100) { nodes { id databaseId state body submittedAt url commit { oid } author { login } } }
+    } }
+  }
+}"""
+PULL_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(last: 100) { nodes { id comments(last: 50) { nodes {
+        id databaseId body path line isMinimized createdAt replyTo { id } author { login }
+      } } } }
+      comments(last: 100) { nodes { id databaseId body isMinimized createdAt author { login } } }
+    }
+  }
+}"""
+SUPERSEDE_MUTATION = """mutation($review: ID!, $body: String!) {
+  updatePullRequestReview(input: {pullRequestReviewId: $review, body: $body}) {
+    pullRequestReview { id url }
+  }
+}"""
+# GraphQL, because the REST dismissal route answers 404 for the bot token on these repositories.
+DISMISS_MUTATION = """mutation($review: ID!, $message: String!) {
+  dismissPullRequestReview(input: {pullRequestReviewId: $review, message: $message}) {
+    pullRequestReview { state }
+  }
+}"""
+
+
+class CleanupError(RuntimeError):
+    """A GitHub answer was unreadable or a planned write failed."""
+
+
+@dataclass(frozen=True)
+class Review:
+    """One review the bot submitted."""
+
+    node_id: str
+    database_id: int
+    state: str
+    body: str
+    commit: str
+    submitted_at: str
+    url: str
+
+    @property
+    def superseded(self) -> bool:
+        """Whether an earlier cleanup already rewrote this body."""
+        return self.body.startswith("Superseded by ")
+
+
+@dataclass(frozen=True)
+class Comment:
+    """One bot comment, inline on the diff or on the pull request itself."""
+
+    node_id: str
+    database_id: int
+    body: str
+    path: str
+    line: int | None
+    minimized: bool
+    created_at: str
+    thread: str = ""
+    reply: bool = False
+
+
+@dataclass(frozen=True)
+class Pull:
+    """An open pull request with the bot's reviews and, once read, its comments."""
+
+    repo: str
+    number: int
+    head: str
+    reviews: tuple[Review, ...] = ()
+    comments: tuple[Comment, ...] = ()
+    issue_comments: tuple[Comment, ...] = ()
+
+
+@dataclass(frozen=True)
+class Action:
+    """One planned write, printable without running it."""
+
+    kind: str
+    repo: str
+    number: int
+    target: str
+    reason: str
+    body: str = ""
+    api: str = ""
+
+    @property
+    def slug(self) -> str:
+        """Identify the action in a report."""
+        return f"{self.kind} {self.repo}#{self.number} {self.target}"
+
+    def line(self) -> str:
+        """Render the action as one line for an operator."""
+        return f"{self.slug} ({self.reason})"
+
+
+def gh_as_bot() -> str:
+    """Return the bot shim to exec: the env override, else the one this repository ships."""
+    return os.environ.get(GH_AS_BOT_ENV) or str(Path(__file__).resolve().parent / "gh-as-bot")
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a command and capture its output without raising on failure."""
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def graphql(query: str, **variables: str | int) -> dict[str, Any]:
+    """Run one GraphQL call as the bot and return its ``data`` mapping."""
+    args = [gh_as_bot(), "api", "graphql", "-f", f"query={query}"]
+    for name, value in variables.items():
+        flag = "-F" if isinstance(value, int) else "-f"
+        args += [flag, f"{name}={value}"]
+    res = run(args)
+    if res.returncode != 0:
+        msg = f"graphql call failed: {res.stderr.strip()[:200]}"
+        raise CleanupError(msg)
+    payload = json.loads(res.stdout or "{}")
+    if payload.get("errors"):
+        msg = f"graphql refused the call: {payload['errors'][0].get('message', '')}"
+        raise CleanupError(msg)
+    return payload.get("data") or {}
+
+
+def bot_login() -> str:
+    """Return the review bot login, falling back to the known identity."""
+    res = run([gh_as_bot(), "api", "user", "--jq", ".login"])
+    return res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else BOT_FALLBACK
+
+
+def search_scopes(owners: list[str], repos: list[str]) -> list[str]:
+    """Return one open-PR search per owner and per repository."""
+    scopes = [f"user:{owner} is:pr is:open archived:false" for owner in owners]
+    return [*scopes, *(f"repo:{repo} is:pr is:open archived:false" for repo in repos)]
+
+
+def _review(node: dict[str, Any]) -> Review:
+    return Review(
+        node_id=node["id"],
+        database_id=int(node.get("databaseId") or 0),
+        state=node.get("state", ""),
+        body=node.get("body") or "",
+        commit=(node.get("commit") or {}).get("oid", ""),
+        submitted_at=node.get("submittedAt", ""),
+        url=node.get("url", ""),
+    )
+
+
+def _comment(node: dict[str, Any], *, path: str = "", thread: str = "", reply: bool = False) -> Comment:
+    return Comment(
+        node_id=node["id"],
+        database_id=int(node.get("databaseId") or 0),
+        body=node.get("body") or "",
+        path=path,
+        line=node.get("line"),
+        minimized=bool(node.get("isMinimized")),
+        created_at=node.get("createdAt", ""),
+        thread=thread,
+        reply=reply,
+    )
+
+
+def pull_from_node(node: dict[str, Any], login: str) -> Pull:
+    """Build a pull request with only the reviews the bot submitted."""
+    reviews = [
+        _review(review)
+        for review in (node.get("reviews") or {}).get("nodes") or []
+        if (review.get("author") or {}).get("login") == login
+    ]
+    return Pull(
+        repo=node["repository"]["nameWithOwner"],
+        number=int(node["number"]),
+        head=node.get("headRefOid", ""),
+        reviews=tuple(reviews),
+    )
+
+
+def list_pulls(owners: list[str], repos: list[str], login: str) -> list[Pull]:
+    """Read every open pull request of the scopes that the bot already reviewed."""
+    found: dict[tuple[str, int], Pull] = {}
+    for scope in search_scopes(owners, repos):
+        cursor = ""
+        while True:
+            data = graphql(SEARCH_QUERY, q=scope, cursor=cursor)
+            search = data["search"]
+            for node in search["nodes"]:
+                pull = pull_from_node(node, login)
+                if pull.reviews:
+                    found[pull.repo, pull.number] = pull
+            if not search["pageInfo"]["hasNextPage"]:
+                break
+            cursor = search["pageInfo"]["endCursor"]
+    return [found[key] for key in sorted(found)]
+
+
+def with_comments(pull: Pull, login: str) -> Pull:
+    """Read the review threads and issue comments of one pull request."""
+    owner, _, name = pull.repo.partition("/")
+    data = graphql(PULL_QUERY, owner=owner, name=name, number=pull.number)
+    review_node = data["repository"]["pullRequest"]
+    comments: list[Comment] = []
+    for thread in (review_node.get("reviewThreads") or {}).get("nodes") or []:
+        for node in (thread.get("comments") or {}).get("nodes") or []:
+            if (node.get("author") or {}).get("login") != login:
+                continue
+            reply = bool(node.get("replyTo"))
+            comments.append(_comment(node, path=node.get("path") or "", thread=thread.get("id", ""), reply=reply))
+    issues = [
+        _comment(node)
+        for node in (review_node.get("comments") or {}).get("nodes") or []
+        if (node.get("author") or {}).get("login") == login
+    ]
+    return Pull(
+        repo=pull.repo,
+        number=pull.number,
+        head=pull.head,
+        reviews=pull.reviews,
+        comments=tuple(comments),
+        issue_comments=tuple(issues),
+    )
+
+
+def plan_supersede(pull: Pull) -> list[Action]:
+    """Keep the newest verdict per head and point every older body at it."""
+    by_head: dict[str, list[Review]] = defaultdict(list)
+    for review in pull.reviews:
+        if review.body.strip() and not review.superseded:
+            by_head[review.commit].append(review)
+    actions: list[Action] = []
+    for reviews in by_head.values():
+        keeper = max(reviews, key=lambda review: review.submitted_at)
+        actions += [
+            Action(
+                "supersede",
+                pull.repo,
+                pull.number,
+                review.node_id,
+                f"head {review.commit[:8]} keeps {keeper.url}",
+                SUPERSEDED.format(url=keeper.url),
+            )
+            for review in reviews
+            if review is not keeper
+        ]
+    return actions
+
+
+def plan_dismiss(pull: Pull) -> list[Action]:
+    """Lift a block that judges a commit the head has left, once the head carries a verdict.
+
+    A thread reply also shows up as a review, so only a review with a body counts as the verdict that
+    makes an older block obsolete; a reply would lift a block the bot never re-judged.
+    """
+    on_head = [review for review in pull.reviews if review.commit == pull.head and review.body.strip()]
+    if not on_head:
+        return []
+    keeper = max(on_head, key=lambda review: review.submitted_at)
+    return [
+        Action(
+            "dismiss",
+            pull.repo,
+            pull.number,
+            review.node_id,
+            f"block on {review.commit[:8]}, head {pull.head[:8]} reviewed",
+            DISMISSED.format(commit=review.commit[:8], head=pull.head[:8], url=keeper.url),
+        )
+        for review in pull.reviews
+        if review.state == "CHANGES_REQUESTED" and review.commit != pull.head
+    ]
+
+
+def _newest(comments: list[Comment]) -> Comment:
+    return max(comments, key=lambda comment: comment.created_at)
+
+
+def _obsolete(comments: list[Comment], reason: str, pull: Pull) -> list[Action]:
+    """Return one delete action per comment that a newer comment in the group replaces."""
+    keeper = _newest(comments)
+    return [
+        Action(
+            "delete",
+            pull.repo,
+            pull.number,
+            comment.node_id,
+            reason,
+            api=f"{'pulls' if comment.path else 'issues'}/comments/{comment.database_id}",
+        )
+        for comment in comments
+        if comment is not keeper and not comment.minimized
+    ]
+
+
+def _normalized(body: str) -> str:
+    return " ".join(body.split())
+
+
+def _same_body(comments: list[Comment]) -> list[Comment]:
+    """Return the comments that repeat the body of the newest one."""
+    keeper = _normalized(_newest(comments).body)
+    return [comment for comment in comments if _normalized(comment.body) == keeper]
+
+
+def plan_delete(pull: Pull) -> list[Action]:
+    """Delete the bot comments that a newer bot comment on the same place replaces."""
+    actions: list[Action] = []
+    threads: dict[str, list[Comment]] = defaultdict(list)
+    duplicates: dict[tuple[str, int | None], list[Comment]] = defaultdict(list)
+    bodies: dict[str, list[Comment]] = defaultdict(list)
+    for comment in pull.comments:
+        if comment.reply:
+            threads[comment.thread].append(comment)
+        else:
+            duplicates[comment.path, comment.line].append(comment)
+    for comment in pull.issue_comments:
+        bodies[_normalized(comment.body)].append(comment)
+    groups = [(group, REPLY_REASON) for group in threads.values()]
+    groups += [(_same_body(group), DUPLICATE_REASON) for group in duplicates.values()]
+    groups += [(_same_body(group), DUPLICATE_REASON) for group in bodies.values()]
+    for group, reason in groups:
+        if len(group) > 1:
+            actions += _obsolete(group, reason, pull)
+    return actions
+
+
+def plan(pulls: list[Pull]) -> list[Action]:
+    """Return every action for the pulls, supersede and dismiss before the comment noise."""
+    actions: list[Action] = []
+    for pull in pulls:
+        actions += plan_supersede(pull) + plan_dismiss(pull) + plan_delete(pull)
+    return actions
+
+
+def touched_bodies(pulls: list[Pull], actions: list[Action]) -> dict[str, str]:
+    """Return the body of every review and comment an action changes, for the backup file."""
+    targets = {action.target for action in actions}
+    bodies: dict[str, str] = {}
+    for pull in pulls:
+        for item in (*pull.reviews, *pull.comments, *pull.issue_comments):
+            if item.node_id in targets:
+                bodies[item.node_id] = item.body
+    return bodies
+
+
+def write_backup(cache: Path, pulls: list[Pull], actions: list[Action], stamp: str) -> Path:
+    """Write every body the run touches before the first write, so a run can be explained later."""
+    path = cache / stamp / "backup.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "stamp": stamp,
+        "actions": [action.__dict__ for action in actions],
+        "bodies": touched_bodies(pulls, actions),
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def repo_writable(repo: str) -> bool:
+    """Report whether the bot may change review state in the repository, not just submit a review."""
+    res = run([gh_as_bot(), "api", f"repos/{repo}", "--jq", ".permissions.push"])
+    return res.returncode == 0 and res.stdout.strip() == "true"
+
+
+def writable_actions(actions: list[Action]) -> tuple[list[Action], list[Action]]:
+    """Split the plan into what the bot may write and the dismissals a read-only repository refuses."""
+    writable: list[Action] = []
+    skipped: list[Action] = []
+    known: dict[str, bool] = {}
+    for action in actions:
+        if action.kind == "dismiss":
+            known.setdefault(action.repo, repo_writable(action.repo))
+            if not known[action.repo]:
+                skipped.append(action)
+                continue
+        writable.append(action)
+    return writable, skipped
+
+
+def apply_action(action: Action) -> None:
+    """Run one planned write as the bot."""
+    if action.kind == "supersede":
+        graphql(SUPERSEDE_MUTATION, review=action.target, body=action.body)
+        return
+    if action.kind == "delete":
+        res = run([gh_as_bot(), "api", "-X", "DELETE", f"repos/{action.repo}/{action.api}"])
+        if res.returncode != 0:
+            msg = f"delete failed: {res.stderr.strip()[:200]}"
+            raise CleanupError(msg)
+        return
+    graphql(DISMISS_MUTATION, review=action.target, message=action.body)
+
+
+def apply_actions(actions: list[Action]) -> list[tuple[Action, str]]:
+    """Run the writes one by one, returning the failures instead of stopping at the first."""
+    failures: list[tuple[Action, str]] = []
+    for action in actions:
+        try:
+            apply_action(action)
+        except (CleanupError, OSError, ValueError, KeyError) as error:
+            failures.append((action, str(error)))
+    return failures
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse the command line."""
+    parser = argparse.ArgumentParser(
+        prog="review-bot-cleanup",
+        description="Supersede duplicate bot reviews, lift stale bot blocks and collapse older bot comments.",
+    )
+    parser.add_argument("--owner", action="append", default=[], help="GitHub owner whose open PRs are read")
+    parser.add_argument("-R", "--repo", action="append", default=[], help="owner/repo to read as well")
+    parser.add_argument("--limit", type=int, help="stop after this many pull requests with actions")
+    parser.add_argument("--apply", action="store_true", help="perform the writes; needs REVIEW_BOT_POST=1")
+    parser.add_argument("--cache", type=Path, default=CACHE_DIR, help="where the backup of a run is written")
+    parser.add_argument("--json", type=Path, help="write the plan as JSON to this file")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Plan the cleanup, print it and, with --apply, run it."""
+    args = parse_args(argv)
+    owners = args.owner or ([] if args.repo else list(DEFAULT_OWNERS))
+    login = bot_login()
+    try:
+        pulls = list_pulls(owners, args.repo, login)
+        pulls = [with_comments(pull, login) for pull in pulls]
+    except (CleanupError, OSError, ValueError, KeyError, TypeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    pulls = [pull for pull in pulls if plan([pull])]
+    if args.limit is not None:
+        pulls = pulls[: args.limit]
+    actions, skipped = writable_actions(plan(pulls))
+    for action in actions:
+        print(action.line())
+    for action in skipped:
+        print(f"skip {action.slug} ({action.reason}; the bot has no write on the repository)")
+    if args.json:
+        args.json.write_text(json.dumps([action.__dict__ for action in actions], indent=2) + "\n", encoding="utf-8")
+    print(f"plan: {len(actions)} actions on {len(pulls)} pull requests")
+    if not args.apply:
+        print("dry run: pass --apply with REVIEW_BOT_POST=1 to perform the writes")
+        return 0
+    if not actions:
+        return 0
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    backup = write_backup(args.cache, pulls, actions, stamp)
+    print(f"backup: {backup}")
+    failures = apply_actions(actions)
+    for action, error in failures:
+        print(f"failed {action.slug}: {error}", file=sys.stderr)
+    print(f"applied: {len(actions) - len(failures)} of {len(actions)} actions")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
