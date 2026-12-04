@@ -122,14 +122,16 @@ def test_parse_label_accepts_owner_repo_and_number(sut, label, expected):
 
 
 @pytest.mark.parametrize("label", ["perl-Data-Dump!1", "perl/perl-Data-Dump", "perl/perl-Data-Dump!x", "!1", ""])
-def test_parse_label_rejects_anything_else(sut, label):
+def test_parse_label_rejects_anything_else(sut, label, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
     result = CliRunner().invoke(sut.app, ["--dry-run", "--only", label])
 
     assert result.exit_code == 2
     assert "--only expects owner/repo!number" in result.output
 
 
-def test_a_bad_only_label_fails_before_the_token_is_read(sut, mocker):
+def test_a_bad_only_label_fails_before_the_token_is_read(sut, mocker, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
     load_token = mocker.patch.object(sut, "load_token", side_effect=AssertionError("token read"))
 
     result = CliRunner().invoke(sut.app, ["--dry-run", "--only", "perl-Data-Dump!1"])
