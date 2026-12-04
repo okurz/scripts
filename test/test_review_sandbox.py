@@ -40,8 +40,9 @@ class Sandbox:
         """Run one shell command inside the production sandbox argv."""
         self.out.mkdir(exist_ok=True)
         argv = self.sut.build_argv(
+            home=self.home,
             out=self.out,
-            agent=self.sut.prepare_agent_dir(self.out),
+            agent=self.sut.prepare_agent_dir(self.out, self.home),
             checkout=self.checkout,
             worktree=self.worktree,
             route="route",
@@ -51,7 +52,7 @@ class Sandbox:
 
 
 @pytest.fixture
-def sandbox(sut, tmp_path, monkeypatch) -> Sandbox:
+def sandbox(sut, tmp_path) -> Sandbox:
     """Return a runner for one shell command inside the production sandbox."""
     home = tmp_path / "home"
     (home / "bin").mkdir(parents=True)
@@ -98,11 +99,6 @@ def sandbox(sut, tmp_path, monkeypatch) -> Sandbox:
     worktree = tmp_path / "worktree"
     subprocess.run([*git, "worktree", "add", "--detach", str(worktree)], check=True)
     out = tmp_path / "out"
-
-    monkeypatch.setattr(sut, "HOME", home)
-    monkeypatch.setattr(sut, "PI_AGENT", agent)
-    monkeypatch.setattr(sut, "SANDBOX_PATH", f"{home}/bin:/usr/local/bin:/usr/bin:/bin")
-    monkeypatch.setattr(sut, "READ_TOKEN", token_dir / "read-token")
 
     return Sandbox(sut, home, checkout, worktree, out)
 
@@ -224,10 +220,10 @@ def test_writes_outside_the_out_dir_and_the_worktree_fail(sandbox, command):
 def test_a_write_into_the_masked_home_or_tmp_stays_in_the_tmpfs(sandbox):
     assert sandbox("echo planted > ~/.bashrc").returncode == 0
     assert sandbox(f"echo planted > {sandbox.worktree}/../outside").returncode == 0
-    assert sandbox("echo planted > /var/lib/planted").returncode == 0
+    assert sandbox("echo planted > /var/tmp/scripts-ci-planted").returncode == 0
     assert not (sandbox.home / ".bashrc").exists()
     assert not (sandbox.worktree.parent / "outside").exists()
-    assert not Path("/var/lib/planted").exists()
+    assert not Path("/var/tmp/scripts-ci-planted").exists()
 
 
 def test_the_out_dir_and_the_worktree_stay_writable(sandbox):
@@ -249,8 +245,9 @@ def test_a_setsid_child_dies_with_the_sandbox(sandbox, sut):
     marker = f"{Path(__file__).stem}-miner"
     pidfile = sandbox.out / "miner.pid"
     argv = sut.build_argv(
+        home=sandbox.home,
         out=sandbox.out,
-        agent=sandbox.sut.prepare_agent_dir(sandbox.out),
+        agent=sandbox.sut.prepare_agent_dir(sandbox.out, sandbox.home),
         checkout=sandbox.checkout,
         worktree=sandbox.worktree,
         route="",
@@ -290,11 +287,16 @@ def marked_pids(marker):
 
 
 def test_the_argv_the_suite_runs_is_the_argv_the_batch_runs(sut, tmp_path):
+    home = tmp_path / "home"
+    (home / ".config" / "review-assistant").mkdir(parents=True)
+    (home / ".config" / "review-assistant" / "read-token").write_text("fake-read-token\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     printed = subprocess.run(
         [
             str(Path(sut.__file__)),
             "--print-argv",
+            "--home",
+            str(home),
             "--out",
             str(tmp_path / "out"),
             "--worktree",
@@ -312,7 +314,14 @@ def test_the_argv_the_suite_runs_is_the_argv_the_batch_runs(sut, tmp_path):
     )
     assert printed.returncode == 0
     argv = shlex.split(printed.stdout)
-    assert argv[0] == "systemd-run"
-    assert "bwrap" in argv
+    assert argv[0] == "bwrap"
+    assert "--tmpfs" in argv
     assert "--die-with-parent" in argv
     assert "--share-net" in argv
+
+
+def test_the_tls_stack_can_load_its_trust_inside_the_sandbox(sandbox):
+    """The bind list follows the TLS stack, so egress survives whatever path this host trusts."""
+    res = sandbox("python3 -c 'import ssl; ssl.create_default_context()'")
+
+    assert res.returncode == 0
