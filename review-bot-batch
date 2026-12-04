@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 BOT_FALLBACK = "os-autoinst-review"
+GH_AS_BOT_ENV = "REVIEW_BOT_GH_AS_BOT"
 DEFAULT_ROOTS = (Path.home() / "local" / "os-autoinst",)
 DEFAULT_CACHE = Path.home() / ".cache" / "review-bot"
 WORKTREE_ROOT = Path(tempfile.gettempdir())
@@ -275,6 +276,11 @@ def blocked_on_head(bot: list[tuple[str, str]], head: str) -> bool:
     return still_blocked(bot) and next((commit for state, commit in reversed(bot) if state != "COMMENTED"), "") == head
 
 
+def gh_as_bot() -> str:
+    """Return the bot shim to exec: the env override, else the one this repository ships."""
+    return os.environ.get(GH_AS_BOT_ENV) or str(Path(__file__).resolve().parent / "gh-as-bot")
+
+
 def run(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run a command and capture its output without raising on failure."""
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
@@ -282,7 +288,7 @@ def run(cmd: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProce
 
 def bot_login() -> str:
     """Return the review bot login, falling back to the known identity."""
-    res = run(["gh-as-bot", "api", "user", "--jq", ".login"])
+    res = run([gh_as_bot(), "api", "user", "--jq", ".login"])
     return res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else BOT_FALLBACK
 
 
@@ -349,7 +355,7 @@ def parse_pr_spec(spec: str, repos: list[str]) -> tuple[str, int]:
 def facts_for_pr(repo: str, number: int, login: str) -> PrFacts:
     """Read one PR's facts directly, so a fixed sample needs no census."""
     fields = "number,title,author,isDraft,createdAt,updatedAt,headRefOid,additions,deletions,reviews,commits"
-    res = run(["gh-as-bot", "pr", "view", str(number), "-R", repo, "--json", fields])
+    res = run([gh_as_bot(), "pr", "view", str(number), "-R", repo, "--json", fields])
     if res.returncode != 0:
         msg = f"cannot read {repo}#{number}: {res.stderr.strip()}"
         raise RuntimeError(msg)
@@ -379,7 +385,7 @@ def fetch_census(owners: list[str], repos: list[str], login: str) -> list[PrFact
         cursor = ""
         while True:
             res = run([
-                "gh-as-bot",
+                gh_as_bot(),
                 "api",
                 "graphql",
                 "-f",
@@ -496,7 +502,7 @@ def obligation(facts: PrFacts, *, cutoff: str) -> tuple[str, str] | None:
 def pr_state(cand: Candidate, login: str) -> PrState:
     """Read the head sha and the bot's reviews of one PR."""
     view = run([
-        "gh-as-bot",
+        gh_as_bot(),
         "pr",
         "view",
         str(cand.number),
@@ -512,7 +518,7 @@ def pr_state(cand: Candidate, login: str) -> PrState:
         raise RuntimeError(msg)
     head = view.stdout.strip()
     reviews = run([
-        "gh-as-bot",
+        gh_as_bot(),
         "api",
         "--paginate",
         f"repos/{cand.repo}/pulls/{cand.number}/reviews?per_page=100",
@@ -538,7 +544,7 @@ PENDING_RUN_STATES = frozenset({"action_required", "queued", "in_progress", "wai
 
 def head_runs(repo: str, head: str) -> list[dict[str, Any]]:
     """Return the workflow runs of one head commit; an unreadable answer counts as none."""
-    res = run(["gh-as-bot", "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=100"])
+    res = run([gh_as_bot(), "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=100"])
     if res.returncode != 0:
         return []
     return list(json.loads(res.stdout or "{}").get("workflow_runs") or [])
@@ -1143,7 +1149,7 @@ def revalidate(cand: Candidate, handover: Handover) -> tuple[bool, str]:
 def reply_args(cand: Candidate, reply: dict[str, Any]) -> list[str]:
     """Return the API call that answers one open thread."""
     return [
-        "gh-as-bot",
+        gh_as_bot(),
         "api",
         "-X",
         "POST",
@@ -1156,7 +1162,7 @@ def reply_args(cand: Candidate, reply: dict[str, Any]) -> list[str]:
 def review_payload(cand: Candidate, event: str, body: str, inline: tuple[dict[str, Any], ...]) -> list[str]:
     """Return the one API call that posts a review together with its inline comments."""
     args = [
-        "gh-as-bot",
+        gh_as_bot(),
         "api",
         "-X",
         "POST",
@@ -1181,7 +1187,7 @@ def review_payload(cand: Candidate, event: str, body: str, inline: tuple[dict[st
 def reply_landed(cand: Candidate, reply: dict[str, Any]) -> bool:
     """Return whether the reply is now the last comment of its thread."""
     res = run([
-        "gh-as-bot",
+        gh_as_bot(),
         "api",
         f"repos/{cand.repo}/pulls/{cand.number}/comments/{reply.get('id')}/replies",
         "--jq",
@@ -1335,7 +1341,7 @@ def approve_held_runs(facts: PrFacts, *, verdict: str, dry_run: bool) -> list[in
         return []
     approved: list[int] = []
     for run_id in held_run_ids(facts.repo, facts.head):
-        res = run(["gh-as-bot", "api", f"repos/{facts.repo}/actions/runs/{run_id}/approve", "-X", "POST"])
+        res = run([gh_as_bot(), "api", f"repos/{facts.repo}/actions/runs/{run_id}/approve", "-X", "POST"])
         if res.returncode == 0:
             approved.append(run_id)
         else:

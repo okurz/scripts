@@ -27,6 +27,28 @@ def cache(sut, mocker, tmp_path):
     return target
 
 
+@pytest.fixture(autouse=True)
+def gh_as_bot_stub(tmp_path, monkeypatch):
+    """Answer every shim call as a failure, so no test reads a host token or the network."""
+    stub = tmp_path / "gh-as-bot"
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("REVIEW_BOT_GH_AS_BOT", str(stub))
+    return stub
+
+
+def test_gh_as_bot_prefers_the_env_override(sut, monkeypatch):
+    monkeypatch.setenv("REVIEW_BOT_GH_AS_BOT", "/opt/gh-as-bot")
+
+    assert sut.gh_as_bot() == "/opt/gh-as-bot"
+
+
+def test_gh_as_bot_falls_back_to_the_shim_beside_the_batch(sut, monkeypatch):
+    monkeypatch.delenv("REVIEW_BOT_GH_AS_BOT", raising=False)
+
+    assert sut.gh_as_bot() == str(Path(sut.__file__).resolve().parent / "gh-as-bot")
+
+
 def make_candidate(sut, *, number=1, repo="os-autoinst/openQA", author="okurz", draft=False, created="2026-01-01"):
     return sut.Candidate(
         repo=repo,
@@ -114,7 +136,7 @@ def test_census_pages_until_the_scope_is_exhausted(sut, mocker):
     got = sut.fetch_census(["os-autoinst"], [], "os-autoinst-review")
     assert [facts.number for facts in got] == [7779]
     assert run.call_count == 2
-    assert run.call_args_list[0].args[0][:3] == ["gh-as-bot", "api", "graphql"]
+    assert run.call_args_list[0].args[0][:3] == [sut.gh_as_bot(), "api", "graphql"]
     assert any(arg.startswith("cursor=") for arg in run.call_args_list[1].args[0])
 
 
@@ -1408,7 +1430,7 @@ def test_revalidate_returns_the_composed_body(sut, tmp_path, mocker):
 
 def test_reply_args_address_the_thread(sut):
     args = sut.reply_args(make_candidate(sut, number=7), {"id": 5, "body": "Still open."})
-    assert args[:4] == ["gh-as-bot", "api", "-X", "POST"]
+    assert args[:4] == [sut.gh_as_bot(), "api", "-X", "POST"]
     assert args[4] == "repos/os-autoinst/openQA/pulls/7/comments/5/replies"
     assert args[5:] == ["-f", "body=Still open."]
 
@@ -1420,7 +1442,7 @@ def test_review_payload_carries_the_inline_comments(sut):
         "A body.",
         ({"path": "t/01.t", "line": 3, "body": "inline"},),
     )
-    assert payload[:5] == ["gh-as-bot", "api", "-X", "POST", "repos/os-autoinst/openQA/pulls/7/reviews"]
+    assert payload[:5] == [sut.gh_as_bot(), "api", "-X", "POST", "repos/os-autoinst/openQA/pulls/7/reviews"]
     assert "event=REQUEST_CHANGES" in payload
     assert "body=A body." in payload
     assert "comments[][path]=t/01.t" in payload
@@ -1649,7 +1671,7 @@ def test_facts_for_pr_reads_one_pull_request(sut, fake_subprocess):
         "reviews": [{"author": {"login": "os-autoinst-review"}, "state": "APPROVED", "commit": {"oid": "abc1234"}}],
         "commits": [{"committedDate": "2026-11-01T12:00:00Z"}],
     }
-    fake_subprocess.on(["gh-as-bot", "pr", "view"], stdout=json.dumps(view))
+    fake_subprocess.on([sut.gh_as_bot(), "pr", "view"], stdout=json.dumps(view))
     facts = sut.facts_for_pr("os-autoinst/openQA", 7, "os-autoinst-review")
     assert facts.number == 7
     assert facts.head == "abc1234"
@@ -1659,7 +1681,7 @@ def test_facts_for_pr_reads_one_pull_request(sut, fake_subprocess):
 
 
 def test_facts_for_pr_reports_a_read_failure(sut, fake_subprocess):
-    fake_subprocess.on(["gh-as-bot", "pr", "view"], stderr="not found", returncode=1)
+    fake_subprocess.on([sut.gh_as_bot(), "pr", "view"], stderr="not found", returncode=1)
     with pytest.raises(RuntimeError, match="cannot read os-autoinst/openQA#7: not found"):
         sut.facts_for_pr("os-autoinst/openQA", 7, "bot")
 
@@ -1927,13 +1949,13 @@ def test_run_returns_the_completed_process(sut, fake_subprocess):
 
 
 def test_bot_login_reads_the_identity_from_gh(sut, fake_subprocess):
-    fake_subprocess.on(["gh-as-bot"], stdout=" os-autoinst-review \n")
+    fake_subprocess.on([sut.gh_as_bot()], stdout=" os-autoinst-review \n")
 
     assert sut.bot_login() == "os-autoinst-review"
 
 
 def test_bot_login_falls_back_when_gh_fails(sut, fake_subprocess):
-    fake_subprocess.on(["gh-as-bot"], returncode=1)
+    fake_subprocess.on([sut.gh_as_bot()], returncode=1)
 
     assert sut.bot_login() == sut.BOT_FALLBACK
 
@@ -2527,8 +2549,8 @@ def test_approve_held_runs_calls_the_approve_endpoint_for_each_held_run(sut, moc
     assert released == [11, 12]
     calls = [call.args[0] for call in run.call_args_list]
     assert calls == [
-        ["gh-as-bot", "api", "repos/openSUSE/qem-bot/actions/runs/11/approve", "-X", "POST"],
-        ["gh-as-bot", "api", "repos/openSUSE/qem-bot/actions/runs/12/approve", "-X", "POST"],
+        [sut.gh_as_bot(), "api", "repos/openSUSE/qem-bot/actions/runs/11/approve", "-X", "POST"],
+        [sut.gh_as_bot(), "api", "repos/openSUSE/qem-bot/actions/runs/12/approve", "-X", "POST"],
     ]
 
 
