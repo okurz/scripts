@@ -1509,6 +1509,20 @@ def test_reply_args_address_the_thread(sut):
     assert args[5:] == ["-f", "body=Still open."]
 
 
+def test_reply_args_edit_the_bots_own_comment(sut):
+    args = sut.reply_args(make_candidate(sut, number=7), {"id": 5, "comment": 99, "body": "Still open."})
+    assert args[:4] == [sut.gh_as_bot(), "api", "-X", "PATCH"]
+    assert args[4] == "repos/os-autoinst/openQA/pulls/comments/99"
+    assert args[5:] == ["-f", "body=Still open."]
+
+
+def test_reply_landed_reads_the_edited_comment(sut, mocker):
+    run = mocker.patch.object(sut, "run", return_value=MagicMock(returncode=0, stdout="99\n", stderr=""))
+
+    assert sut.reply_landed(make_candidate(sut, number=7), {"id": 5, "comment": 99}) is True
+    assert run.call_args.args[0][2] == "repos/os-autoinst/openQA/pulls/comments/99"
+
+
 def test_review_payload_carries_the_inline_comments(sut):
     payload = sut.review_payload(
         make_candidate(sut, number=7),

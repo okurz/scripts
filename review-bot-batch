@@ -1209,7 +1209,21 @@ def revalidate(cand: Candidate, handover: Handover) -> tuple[bool, str]:
 
 
 def reply_args(cand: Candidate, reply: dict[str, Any]) -> list[str]:
-    """Return the API call that answers one open thread."""
+    """Return the API call that answers one open thread, or edits the bot's own comment in it.
+
+    A thread the bot already had the last word on at this head gets no second comment: the earlier
+    one states the finding, so the run edits it in place instead of notifying everyone again.
+    """
+    if reply.get("comment"):
+        return [
+            gh_as_bot(),
+            "api",
+            "-X",
+            "PATCH",
+            f"repos/{cand.repo}/pulls/comments/{reply.get('comment')}",
+            "-f",
+            f"body={reply.get('body') or ''}",
+        ]
     return [
         gh_as_bot(),
         "api",
@@ -1248,6 +1262,15 @@ def review_payload(cand: Candidate, event: str, body: str, inline: tuple[dict[st
 
 def reply_landed(cand: Candidate, reply: dict[str, Any]) -> bool:
     """Return whether the reply is now the last comment of its thread."""
+    if reply.get("comment"):
+        res = run([
+            gh_as_bot(),
+            "api",
+            f"repos/{cand.repo}/pulls/comments/{reply.get('comment')}",
+            "--jq",
+            ".id",
+        ])
+        return res.returncode == 0 and bool(res.stdout.strip())
     res = run([
         gh_as_bot(),
         "api",
