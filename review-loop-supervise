@@ -6,8 +6,11 @@
 # Usage: review-loop-supervise [MINUTES] [REPOS...]
 #   REVIEW_LOOP_SHARDS  parallel shard batches (default 3). Shards are residue classes of PR
 #                       numbers, so two shards can never pick the same PR.
-# Defaults: 45 minutes on the loop session's repo set. Appends to /tmp/cycle.log like the plain
-# slice command, keeps one pid per shard in /tmp/slice.pid.<n>, and never edits review-bot-batch.
+#   REVIEW_LOOP_LOG     where the shard output is appended (default /tmp/cycle.log); the user
+#                       service points it into the cache so a reboot keeps the history.
+# Defaults: 45 minutes on the loop session's repo set; ``0`` means no deadline, so a supervisor
+# service can own the loop until it is stopped. Keeps one pid per shard in /tmp/slice.pid.<n> and
+# never edits review-bot-batch.
 set -u
 minutes="${1:-45}"
 shift || true
@@ -18,11 +21,12 @@ if [ ${#repos[@]} -eq 0 ]; then
 fi
 shards="${REVIEW_LOOP_SHARDS:-3}"
 pidfile=/tmp/slice.pid
-log=/tmp/cycle.log
+log="${REVIEW_LOOP_LOG:-/tmp/cycle.log}"
 log_dir=/var/tmp/review-bot
 
 # The shim retries a census page that GitHub answered with a transient 5xx (plan 011 T1) without
 # editing review-bot-batch: it only touches read-only `api graphql` calls and mutations pass through.
+# The batch resolves the shim beside itself, so the override has to name it; PATH alone never did.
 shim="${HOME}/bin/review-loop-shim"
 
 # A shard is busy while its batch process is alive at all. Treating a childless python as replaceable
@@ -76,7 +80,7 @@ launch() {
     for r in "${repos[@]}"; do repo_args+=(-R "$r"); done
     # One lock per shard, held for the life of the batch: even a manual start cannot duplicate a
     # shard, which is what makes two batches review the same pull request.
-    setsid nohup env PATH="${shim}:${PATH}" timeout -s TERM 7200 \
+    setsid nohup env PATH="${shim}:${PATH}" REVIEW_BOT_GH_AS_BOT="${shim}/gh-as-bot" timeout -s TERM 7200 \
         flock -n "${pidfile}.${n}.lock" \
         review-bot-batch --owner os-autoinst "${repo_args[@]}" \
         --shard "${n}/${shards}" --limit 10 --runner pi --model deepseek-v4-flash \
@@ -105,12 +109,17 @@ nap() {
     wait $!
 }
 
-deadline=$(( $(date +%s) + minutes * 60 ))
+if [ "$minutes" -gt 0 ] 2>/dev/null; then
+    deadline=$(( $(date +%s) + minutes * 60 ))
+else
+    # No deadline: the shards keep being replaced until something stops the supervisor.
+    deadline=""
+fi
 started=$(date +%H:%M)
 launches=0
 replaced=0
 
-while [ "$(date +%s)" -lt "$deadline" ]; do
+while [ -z "$deadline" ] || [ "$(date +%s)" -lt "$deadline" ]; do
     if note=$(quota_state); then
         echo "quota-blocked at $(date +%H:%M) (${note}), idling 1200s"
         nap 1200
@@ -129,7 +138,9 @@ done
 
 running=0
 for n in $(seq 1 "$shards"); do busy "$n" && running=$((running + 1)); done
-echo "supervised ${minutes}min since ${started}: ${shards} shard(s), ${launches} launch(es), ${replaced} replacement(s), ${running} still running"
+span="${minutes}min"
+[ -n "$deadline" ] || span="unbounded since"
+echo "supervised ${span} ${started}: ${shards} shard(s), ${launches} launch(es), ${replaced} replacement(s), ${running} still running"
 printf 'totals:'
 for p in ok skip defer FAILED; do printf ' %s=%s' "$p" "$(grep -cE "^$p " "$log")"; done
 echo
