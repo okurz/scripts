@@ -3,24 +3,37 @@
 # a shard that stopped making progress, so a census that dies on a transient HTTP 502 costs one
 # cycle instead of one 20-minute interval.
 #
-# Usage: review-loop-supervise [MINUTES] [REPOS...]
+# Usage: review-loop-supervise [MINUTES] [-R REPO]... [REPO...]
 #   REVIEW_LOOP_SHARDS  parallel shard batches (default 3). Shards are residue classes of PR
 #                       numbers, so two shards can never pick the same PR.
 #   REVIEW_LOOP_LOG     where the shard output is appended (default /tmp/cycle.log); the user
 #                       service points it into the cache so a reboot keeps the history.
+#   REVIEW_LOOP_PIDFILE where the per-shard pid files live (default /tmp/slice.pid); a second
+#                       supervisor must pick its own prefix, or it stops the first one's shards.
 # Defaults: 45 minutes on the loop session's repo set; ``0`` means no deadline, so a supervisor
 # service can own the loop until it is stopped. Keeps one pid per shard in /tmp/slice.pid.<n> and
 # never edits review-bot-batch.
 set -u
 minutes="${1:-45}"
 shift || true
-repos=("$@")
+# A repo may be given bare or as `-R owner/repo`, so the call looks like review-bot-batch's own.
+repos=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -R|--repo)
+            shift
+            [ $# -gt 0 ] && repos+=("$1")
+            ;;
+        *) repos+=("$1") ;;
+    esac
+    shift
+done
 if [ ${#repos[@]} -eq 0 ]; then
     repos=(openSUSE/Mojo-IOLoop-ReadWriteProcess openSUSE/qem-bot openSUSE/backlogger
            openSUSE/qem-dashboard openSUSE/git-sha-verify openSUSE/mtui)
 fi
 shards="${REVIEW_LOOP_SHARDS:-3}"
-pidfile=/tmp/slice.pid
+pidfile="${REVIEW_LOOP_PIDFILE:-/tmp/slice.pid}"
 log="${REVIEW_LOOP_LOG:-/tmp/cycle.log}"
 log_dir=/var/tmp/review-bot
 
@@ -75,6 +88,10 @@ sys.exit(0 if posted >= cap else 1)
 PY
 }
 
+# Pids this supervisor launched: only those are stopped, so a second instance cannot kill shards it
+# does not own just because it shares the pid file prefix.
+declare -A mine=()
+
 launch() {
     local n="$1" repo_args=()
     for r in "${repos[@]}"; do repo_args+=(-R "$r"); done
@@ -86,18 +103,20 @@ launch() {
         --shard "${n}/${shards}" --limit 10 --runner pi --model deepseek-v4-flash \
         --timeout 1200 --watch --log-dir "$log_dir" >> "$log" 2>&1 &
     echo $! > "${pidfile}.${n}"
+    mine[$n]=$!
 }
 
 # A shard runs in its own session, so killing the supervisor alone leaves it orphaned and a restart
 # then runs two batches over the same scope. Stop every shard this supervisor launched on a signal;
 # the deadline exit below deliberately leaves them running.
 stop_shards() {
-    for n in $(seq 1 "$shards"); do
-        [ -f "${pidfile}.${n}" ] || continue
-        kill -TERM -- -"$(cat "${pidfile}.${n}")" 2>/dev/null
-        rm -f "${pidfile}.${n}"
+    local n pid
+    for n in "${!mine[@]}"; do
+        pid="${mine[$n]}"
+        kill -TERM -- -"$pid" 2>/dev/null
+        [ "$(cat "${pidfile}.${n}" 2>/dev/null)" = "$pid" ] && rm -f "${pidfile}.${n}"
     done
-    echo "supervisor stopped at $(date +%H:%M), shards terminated"
+    echo "supervisor stopped at $(date +%H:%M), ${#mine[@]} shard(s) of this instance terminated"
     exit 0
 }
 trap stop_shards TERM INT
