@@ -6,9 +6,9 @@
 # Usage: review-loop-supervise [MINUTES] [-R REPO]... [REPO...]
 #   REVIEW_LOOP_SHARDS  parallel shard batches (default 3). Shards are residue classes of PR
 #                       numbers, so two shards can never pick the same PR.
-#   REVIEW_LOOP_LOG     where the shard output is appended (default /tmp/cycle.log); the user
-#                       service points it into the cache so a reboot keeps the history, and
-#                       /tmp/cycle.log is a symlink there so an operator's tail keeps working.
+#   REVIEW_LOOP_LOG     where the shard output is appended (default ~/.cache/review-bot/cycle.log,
+#                       outside /tmp so a reboot keeps the history); the user service sets the same
+#                       path, so a manual run and the service share one log.
 #   REVIEW_LOOP_PIDFILE where the per-shard pid files live (default /tmp/slice.pid); a second
 #                       supervisor must pick its own prefix, or it stops the first one's shards.
 # Defaults: 45 minutes on the loop session's repo set; ``0`` means no deadline, so a supervisor
@@ -35,8 +35,9 @@ if [ ${#repos[@]} -eq 0 ]; then
 fi
 shards="${REVIEW_LOOP_SHARDS:-3}"
 pidfile="${REVIEW_LOOP_PIDFILE:-/tmp/slice.pid}"
-log="${REVIEW_LOOP_LOG:-/tmp/cycle.log}"
+log="${REVIEW_LOOP_LOG:-${HOME}/.cache/review-bot/cycle.log}"
 log_dir=/var/tmp/review-bot
+mkdir -p "$(dirname "$log")" "$log_dir"
 
 # The shim retries a census page that GitHub answered with a transient 5xx (plan 011 T1) without
 # editing review-bot-batch: it only touches read-only `api graphql` calls and mutations pass through.
