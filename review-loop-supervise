@@ -7,7 +7,8 @@
 #   REVIEW_LOOP_SHARDS  parallel shard batches (default 3). Shards are residue classes of PR
 #                       numbers, so two shards can never pick the same PR.
 #   REVIEW_LOOP_LOG     where the shard output is appended (default /tmp/cycle.log); the user
-#                       service points it into the cache so a reboot keeps the history.
+#                       service points it into the cache so a reboot keeps the history, and
+#                       /tmp/cycle.log is a symlink there so an operator's tail keeps working.
 #   REVIEW_LOOP_PIDFILE where the per-shard pid files live (default /tmp/slice.pid); a second
 #                       supervisor must pick its own prefix, or it stops the first one's shards.
 # Defaults: 45 minutes on the loop session's repo set; ``0`` means no deadline, so a supervisor
