@@ -84,8 +84,6 @@ if [ "$notify" = 1 ]; then
 fi
 
 snapshot() {
-    # The first line is the current state. `hc events` stays subscribed, so read
-    # one line and end it; a plain pipe would wait for the next event.
     coproc HCO_EVENTS { hc events --json 2> /dev/null; }
     local pid=$HCO_EVENTS_PID fd=${HCO_EVENTS[0]} data=
     IFS= read -r -t 2 data <&"$fd" || data=
@@ -193,10 +191,46 @@ if [ "$watch" = 0 ]; then
     exit 0
 fi
 
-trap 'tput cnorm 2> /dev/null || true; exit 0' INT TERM
+# Watch mode: alternate screen buffer, diff against previous frame.
+_prev=()
+_prev_count=0
+
+on_exit() {
+    tput rmcup 2> /dev/null || true
+    tput cnorm 2> /dev/null || true
+    exit 0
+}
+
+trap 'on_exit' INT TERM EXIT
+
+tput smcup 2> /dev/null || true
 tput civis 2> /dev/null || true
+trap 'on_exit' INT TERM
+
 while :; do
-    printf '\033[H\033[2J'
-    render || true
+    out=$(render || true)
+    [ -z "$out" ] && { sleep "${HCO_INTERVAL:-2}"; continue; }
+    cur=()
+    while IFS= read -r l; do cur+=("$l"); done <<< "$out"
+    if [ "${#cur[@]}" = "$_prev_count" ]; then
+        changed=0
+        for i in "${!cur[@]}"; do
+            if [ "${cur[$i]}" != "${_prev[$i]:-}" ]; then changed=1; break; fi
+        done
+        if [ "$changed" = 0 ]; then
+            sleep "${HCO_INTERVAL:-2}"
+            continue
+        fi
+    fi
+    # Move to top, write each line, clear to end, skip extra lines from prev.
+    printf '\033[H'
+    for i in "${!cur[@]}"; do
+        printf '\033[K%s\n' "${cur[$i]}"
+    done
+    for i in $(seq "${#cur[@]}" "$_prev_count"); do
+        printf '\033[K\n'
+    done
+    _prev=("${cur[@]}")
+    _prev_count=${#cur[@]}
     sleep "${HCO_INTERVAL:-2}"
 done
