@@ -2581,6 +2581,29 @@ def test_a_head_is_parked_after_repeated_deferrals(sut, tmp_path, mocker, cache,
     assert sut.load_skips(cache / sut.SKIP_LEDGER)
 
 
+def test_a_deferral_from_an_old_head_does_not_park_a_new_head(sut, tmp_path, mocker, cache, capsys):
+    facts = make_facts(sut, number=1, head="new_head")
+    write_ledger(sut, cache, [])
+    sut.save_deferrals(
+        cache / sut.DEFER_LEDGER,
+        {"os-autoinst/openQA#1": {"head": "old_head", "at": sut.stamp_hours_ago(2), "count": 2}},
+    )
+    patch_cycle(sut, mocker, [facts], checkouts={"os-autoinst/openQA": tmp_path})
+    mocker.patch.object(sut, "pause")
+    mocker.patch.object(sut, "pr_state", return_value=make_state(sut, head="new_head"))
+    mocker.patch.object(sut, "checks_pending", return_value=True)
+    run_review = mocker.patch.object(
+        sut, "run_review", return_value=make_outcome(sut, ok=True, skipped=True, log="/log/1")
+    )
+    sut.main(["--owner", "os-autoinst", "--limit", "1", "--log-dir", str(tmp_path / "logs")])
+    err = capsys.readouterr().err
+    assert run_review.call_count == 1
+    assert "defer  os-autoinst/openQA#1" in err
+    assert "parked after 3 deferrals" not in err
+    assert not sut.load_skips(cache / sut.SKIP_LEDGER)
+    assert sut.load_deferrals(cache / sut.DEFER_LEDGER)["os-autoinst/openQA#1"]["head"] == "new_head"
+
+
 def test_record_deferral_keys_the_head_and_stamps_it(sut, tmp_path, mocker):
     mocker.patch.object(sut, "stamp_now", return_value="2026-11-30T11:00:00Z")
     path = tmp_path / "deferred.json"

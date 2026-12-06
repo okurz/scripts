@@ -1708,7 +1708,8 @@ def track_outcome(
         return False, False
     pending = outcome.skipped and checks_pending(head_runs(cand.repo, state.head))
     held = deferrals.get(skip_key(cand.repo, cand.number)) or {}
-    deferred = pending and 1 + int(held.get("count", 0)) < DEFER_PARK_AFTER
+    count = int(held.get("count", 0)) if held.get("head") == state.head else 0
+    deferred = pending and 1 + count < DEFER_PARK_AFTER
     parked = pending and not deferred
     if (outcome.skipped and not pending) or parked:
         record_skip(cache / SKIP_LEDGER, cand, state, skips)

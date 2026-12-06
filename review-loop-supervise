@@ -102,7 +102,7 @@ launch() {
     setsid nohup env PATH="${shim}:${PATH}" REVIEW_BOT_GH_AS_BOT="${shim}/gh-as-bot" timeout -s TERM 7200 \
         flock -n "${pidfile}.${n}.lock" \
         review-bot-batch --owner os-autoinst "${repo_args[@]}" \
-        --shard "${n}/${shards}" --limit 10 --runner pi --model deepseek-v4-flash \
+        --shard "${n}/${shards}" --limit 10 --runner pi --model qwen4-35b-a3b \
         --timeout 1200 --watch --log-dir "$log_dir" >> "$log" 2>&1 &
     echo $! > "${pidfile}.${n}"
     mine[$n]=$!
