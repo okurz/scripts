@@ -6,7 +6,7 @@ import os
 import pathlib
 import subprocess
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -482,10 +482,11 @@ def test_owed_work_only_blocked_keeps_the_bot_block(sut):
 
 
 def test_owed_work_drops_a_head_the_bot_deliberately_skipped(sut):
-    facts = [make_facts(sut, number=1, head="h1", human="2026-11-01T00:00:00Z")]
-    parked = {"os-autoinst/openQA#1": "h1@2026-11-05T00:00:00Z"}
+    recent = (datetime.now(UTC) - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    facts = [make_facts(sut, number=1, head="h1", human=recent)]
+    parked = {"os-autoinst/openQA#1": f"h1@{recent}"}
     assert owed_from(sut, facts, skips=parked)[0] == []
-    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "old@2026-11-05T00:00:00Z"})[0] == [1]
+    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": f"old@{recent}"})[0] == [1]
     assert owed_from(sut, facts, skips=parked, recheck=True)[0] == [1]
 
 
@@ -498,6 +499,18 @@ def test_a_human_answer_after_the_skip_owes_a_review_again(sut):
 def test_an_unstamped_skip_parks_nothing(sut):
     facts = [make_facts(sut, number=1, head="h1")]
     assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": "h1"})[0] == [1]
+
+
+def test_a_skip_older_than_skip_max_age_days_expires(sut):
+    old_stamp = (datetime.now(UTC) - timedelta(days=8)).isoformat().replace("+00:00", "Z")
+    facts = [make_facts(sut, number=1, head="h1")]
+    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": f"h1@{old_stamp}"})[0] == [1]
+
+
+def test_a_skip_younger_than_skip_max_age_days_still_holds(sut):
+    recent_stamp = (datetime.now(UTC) - timedelta(days=3)).isoformat().replace("+00:00", "Z")
+    facts = [make_facts(sut, number=1, head="h1", human=recent_stamp)]
+    assert owed_from(sut, facts, skips={"os-autoinst/openQA#1": f"h1@{recent_stamp}"})[0] == []
 
 
 def test_owed_work_reports_the_class_and_the_owed_since(sut):

@@ -107,6 +107,7 @@ SKIP_MARKER = "--- REVIEW SKIPPED"
 DEFER_MARKER = "--- REVIEW DEFERRED"
 WITHHELD_MARKER = "--- REVIEW WITHHELD"
 SKIP_LEDGER = "skipped.json"
+SKIP_MAX_AGE_DAYS = 7
 DEFER_LEDGER = "deferred.json"
 APPROVAL_ASSOCIATIONS = frozenset({"FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"})
 APPROVAL_REPOS = frozenset({"openSUSE/qem-bot"})
@@ -619,12 +620,18 @@ def skip_holds(facts: PrFacts, value: str) -> bool:
     """Report whether a recorded skip still parks the head, given what happened since it was written.
 
     A human who answers after the bot parked a head makes it owed again: silence is only silent while
-    nobody is talking.
+    nobody is talking. After SKIP_MAX_AGE_DAYS the skip expires regardless, as a safety valve against
+    bugs or edge cases that could leave a PR parked indefinitely.
     """
     head, stamp = skip_record(value)
     if head != facts.head:
         return False
-    return bool(stamp) and facts.human_activity_at <= stamp
+    if not stamp:
+        return False
+    age = datetime.now(UTC) - parse_stamp(stamp)
+    if age.days >= SKIP_MAX_AGE_DAYS:
+        return False
+    return facts.human_activity_at <= stamp
 
 
 def load_skips(path: Path) -> dict[str, str]:
