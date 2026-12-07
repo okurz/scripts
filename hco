@@ -140,10 +140,7 @@ render() {
     fi
     local cols color
     cols=$(tput cols 2> /dev/null || echo 120)
-    color=0
-    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-        color=1
-    fi
+    color=$_hco_color
     printf '%s\n' "$data" | rows | awk -F'\t' -v cols="$cols" -v color="$color" -v filtered="$attention" '
         BEGIN { reset = (color == 1) ? "\033[0m" : "" }
         {
@@ -185,6 +182,14 @@ render() {
         }
     '
 }
+
+# Determine color once so that [ -t 1 ] is evaluated while stdout is still
+# a terminal; command substitution turns it into a pipe.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    _hco_color=1
+else
+    _hco_color=0
+fi
 
 if [ "$watch" = 0 ]; then
     render
