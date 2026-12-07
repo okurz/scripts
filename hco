@@ -127,14 +127,13 @@ rows() {
                 (.records | to_entries | map(.value.state) |
                  group_by(.) | map("\(length) \(.[0])") | join(", "))
             end;
-        (["STATE", "MACHINE", "NAME", "WHERE", "WHAT", "BG"] | @tsv),
+        (["STATE", "BG", "MACHINE", "NAME", "WHERE", "WHAT"] | @tsv),
         (.terminals
             | map(select(.state == "live"))
             | map(select(wanted))
             | sort_by(rank, machine, .address)[]
-            | [state, machine, (.name // .address)[0:22], where,
-               (message | gsub("[\\t\\n\\r]"; " "))[0:200],
-               bg_summary]
+            | [state, bg_summary, machine, (.name // .address)[0:22], where,
+               (message | gsub("[\\t\\n\\r]"; " "))[0:200]]
             | @tsv)
     '
 }
@@ -160,9 +159,16 @@ render() {
         }
         END {
             if (NR == 0) exit
-            avail = cols - (w[1] + w[2] + w[3] + w[4] + w[6] + 12)
-            if (avail < 20) avail = 20
+            # Calculate space for WHERE (col 5) after fixed cols
+            avail = cols - (w[1] + w[2] + w[3] + w[4] + w[6] + 4)
+            if (avail < 10) avail = 10
             if (w[5] > avail) w[5] = avail
+            # Recalculate for WHAT (col 6) with truncated WHERE
+            avail2 = cols - (w[1] + w[2] + w[3] + w[4] + w[5] + 4)
+            if (avail2 < 4) avail2 = 4
+            if (w[6] > avail2) w[6] = avail2
+            # Final safety: cap WHAT to prevent wrapping
+            if (w[6] > 16) w[6] = 16
             split(line[1], h, "\t")
             if (color == 1) printf "\033[2m"
             printf "%-*s  %-*s  %-*s  %-*s  %-*s  %-*s\n",
@@ -172,6 +178,7 @@ render() {
             for (i = 2; i <= NR; i++) {
                 split(line[i], f, "\t")
                 if (length(f[5]) > w[5]) f[5] = substr(f[5], 1, w[5] - 3) "..."
+                if (length(f[6]) > w[6]) f[6] = substr(f[6], 1, w[6] - 3) "..."
                 s = f[1]
                 c = ""
                 if (color == 1) {
