@@ -33,7 +33,9 @@ exec bwrap \
     --bind "$USER_HOME/.local/state/opencode" "$USER_HOME/.local/state/opencode" \
     --bind "$USER_HOME/.cache/opencode" "$USER_HOME/.cache/opencode" \
     --bind "$USER_HOME/.npm-packages" "$USER_HOME/.npm-packages" \
+    --ro-bind-try "$USER_HOME/.local/opencode2" "$USER_HOME/.local/opencode2" \
     `# Bind necessary secrets and configs (read-only)` \
+    --ro-bind-try "$USER_HOME/.secrets" "$USER_HOME/.secrets" \
     --ro-bind "$USER_HOME/.gitconfig" "$USER_HOME/.gitconfig" \
     --ro-bind-try "$USER_HOME/bin" "$USER_HOME/bin" \
     --ro-bind-try "$USER_HOME/.lmstudio_okpc4_token" "$USER_HOME/.lmstudio_okpc4_token" \
