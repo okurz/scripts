@@ -76,13 +76,13 @@ def sandbox(sut, tmp_path) -> Sandbox:
     agent.mkdir(parents=True)
     (agent / "settings.json").write_text("{}", encoding="utf-8")
     (agent / "models.json").write_text(
-        json.dumps({"providers": {"route": {"apiKey": f"!cat {tmp_path}/home/.config/opencode_secrets/route_key"}}}),
+        json.dumps({"providers": {"route": {"apiKey": f"!cat {tmp_path}/home/.secrets/route_key"}}}),
         encoding="utf-8",
     )
     (agent / "auth.json").write_text(
         json.dumps({"route": {"type": "api_key", "env": {"ROUTE_KEY": "1"}}}), encoding="utf-8"
     )
-    secrets = home / ".config" / "opencode_secrets"
+    secrets = home / ".secrets"
     secrets.mkdir(parents=True)
     (secrets / "route_key").write_text("fake-model-key\n", encoding="utf-8")
 
@@ -115,7 +115,7 @@ def test_bwrap_is_available():
         "ls ~/.gnupg",
         "cat ~/.config/gcloud/creds.json",
         "ls ~/.aws",
-        "cat ~/.config/opencode_secrets/other_key",
+        "cat ~/.secrets/other_key",
         "cat ~/.git-credentials",
     ],
 )
@@ -152,7 +152,7 @@ def test_a_session_cannot_change_the_mount_table(sandbox):
 
 
 def test_only_the_route_key_is_readable(sandbox):
-    key = sandbox("cat ~/.config/opencode_secrets/route_key")
+    key = sandbox("cat ~/.secrets/route_key")
     assert key.returncode == 0
     assert key.stdout.strip() == "fake-model-key"
 
@@ -160,7 +160,7 @@ def test_only_the_route_key_is_readable(sandbox):
 def test_the_accepted_residual_stays_reachable(sandbox):
     """The plan accepts these four reads and the shared network; the suite names them, not hides them."""
     assert sandbox("cat ~/.config/review-assistant/read-token").returncode == 0
-    assert sandbox("cat ~/.config/opencode_secrets/route_key").returncode == 0
+    assert sandbox("cat ~/.secrets/route_key").returncode == 0
     assert sandbox("cat ~/.gitconfig").returncode == 0
     assert sandbox("ls ~/.config/opencode/tools").returncode == 0
     assert sandbox("ls ~/.agents/skills/openqa").returncode == 0

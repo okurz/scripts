@@ -213,7 +213,7 @@ def test_argv_clears_the_environment_and_sets_only_the_allowlist(sut, tmp_path, 
 
 def test_argv_binds_only_the_route_key_file(sut, tmp_path, agent_dir, sandbox_dirs):
     home, worktree = sandbox_dirs
-    secrets = home / ".config" / "opencode_secrets"
+    secrets = home / ".secrets"
     secrets.mkdir(parents=True)
     (secrets / "helmcode_suse_api_key").write_text("key\n", encoding="utf-8")
     (secrets / "strata_okpc4_key").write_text("other\n", encoding="utf-8")
@@ -230,7 +230,7 @@ def test_argv_binds_no_key_without_a_route(sut, tmp_path, agent_dir, sandbox_dir
     home, worktree = sandbox_dirs
     argv = argv_of(sut, home=home, out=tmp_path, agent=agent_dir, worktree=worktree, route="")
 
-    assert not [arg for arg in argv if "opencode_secrets" in arg]
+    assert not [arg for arg in argv if ".secrets" in arg]
 
 
 def test_argv_binds_no_key_without_a_models_file(sut, tmp_path, sandbox_dirs):
@@ -240,7 +240,7 @@ def test_argv_binds_no_key_without_a_models_file(sut, tmp_path, sandbox_dirs):
 
     argv = argv_of(sut, home=home, out=tmp_path, agent=bare_agent, worktree=worktree, route="helmcode")
 
-    assert not [arg for arg in argv if "opencode_secrets" in arg]
+    assert not [arg for arg in argv if ".secrets" in arg]
 
 
 def test_argv_ends_with_the_worktree_and_the_command(sut, tmp_path, agent_dir, sandbox_dirs):

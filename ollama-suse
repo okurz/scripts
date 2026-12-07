@@ -1,1 +1,1 @@
-env OLLAMA_HOST=$(cat ~/.config/opencode/suse_ollama_url) ollama $@
+env OLLAMA_HOST=$(cat ~/.secrets/suse_ollama_url) ollama $@
