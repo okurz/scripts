@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Emit unison ignore rules for paths that unison cannot access.
+
+Unison reports every directory it cannot open as
+``Permission denied [opendir(<path>)]`` and every file it cannot checksum as
+``Error in digesting <path>``.  There is no global switch to silence such
+errors (see unison issues #660 and #867), so affected paths must be ignored
+explicitly.  This tool reads unison output from files or stdin, extracts the
+failing paths and prints one pasteable profile line per path.
+
+Unison matches ignore patterns relative to the sync root.  The complete-root
+profiles use "/" so the leading slash is stripped before emitting
+``ignore = BelowPath {path}``.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+SCAN_PATH = re.compile(r"Permission denied \[\w+\((.+?)\)\]")
+DIGEST_PATH = re.compile(r"Error in digesting (.+):")
+
+
+def extract_error_paths(text: str) -> list[str]:
+    """Return the unique paths behind permission denied errors, sorted."""
+    return sorted(set(SCAN_PATH.findall(text) + DIGEST_PATH.findall(text)))
+
+
+def to_ignore_rules(paths: list[str]) -> list[str]:
+    """Return BelowPath profile rules, sorted and without covered children."""
+    kept: list[str] = []
+    for relative in sorted(path.removeprefix("/") for path in paths):
+        if any(relative == prior or relative.startswith(f"{prior}/") for prior in kept):
+            continue
+        kept.append(relative)
+    return [f"ignore = BelowPath {{{relative}}}" for relative in kept]
+
+
+def read_texts(args: list[str]) -> list[str]:
+    """Return the content of the argument files or stdin when none are given."""
+    if args:
+        return [Path(name).read_text(encoding="utf-8", errors="replace") for name in args]
+    return [sys.stdin.read()]
+
+
+def main(argv: list[str]) -> int:
+    """CLI entrypoint."""
+    try:
+        texts = read_texts(argv)
+    except OSError as error:
+        print(f"unison-gen-ignores: {error}", file=sys.stderr)
+        return 1
+    for rule in to_ignore_rules(extract_error_paths("\n".join(texts))):
+        print(rule)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

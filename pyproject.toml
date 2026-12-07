@@ -207,6 +207,7 @@ max-complexity = 9
 "osc-list-all-unresolvables" = ["T201"]
 "git-worktree-audit" = ["T201"]
 "git-plans-dir" = ["T201"]
+"unison-gen-ignores" = ["T201"]
 "test/coverage_scope.py" = ["T201"]
 
 [tool.ruff.format]
