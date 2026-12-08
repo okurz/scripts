@@ -1599,83 +1599,14 @@ def test_post_handover_accepts_a_reply_that_landed_despite_the_error(sut, tmp_pa
     assert command.call_count == 2
 
 
-def graphql_pull(*reviews: object, head: str = "h1"):
-    return {"data": {"repository": {"pullRequest": {"headRefOid": head, "reviews": {"nodes": list(reviews)}}}}}
-
-
-def bot_block(node="R1", commit="old", state="CHANGES_REQUESTED", *, author=True):
-    return {"id": node, "state": state, "commit": {"oid": commit}, "viewerDidAuthor": author}
-
-
-def test_stale_blocks_keep_only_the_bots_blocks_on_older_commits(sut):
-    pull = {
-        "headRefOid": "h1",
-        "reviews": {
-            "nodes": [
-                bot_block("R1", "old"),
-                bot_block("R2", "h1"),
-                bot_block("R3", "old", state="COMMENTED"),
-                bot_block("R4", "old", author=False),
-            ]
-        },
-    }
-
-    assert [review["id"] for review in sut.stale_blocks(pull)] == ["R1"]
-
-
-def test_dismiss_superseded_dismisses_the_blocks_on_older_commits(sut, mocker):
-    run = mocker.patch.object(sut, "run")
-    run.side_effect = [
-        MagicMock(
-            returncode=0, stderr="", stdout=json.dumps(graphql_pull(bot_block("R1", "old"), bot_block("R2", "h1")))
-        ),
-        MagicMock(returncode=0, stderr="", stdout=json.dumps({"data": {}})),
-    ]
-
-    assert sut.dismiss_superseded(make_candidate(sut, number=7)) == []
-    assert run.call_count == 2
-    mutation = run.call_args_list[1].args[0]
-    assert "dismissPullRequestReview" in mutation[4]
-    assert "review=R1" in mutation
-    assert "message=Lifted as superseded: this review judges old, the head h1 carries a newer verdict." in mutation
-    assert run.call_args_list[0].kwargs["env"] is None
-    assert run.call_args_list[1].kwargs["env"]["REVIEW_BOT_POST"] == "1"
-
-
-def test_dismiss_superseded_reports_an_unreadable_pull(sut, mocker):
-    mocker.patch.object(sut, "run", return_value=MagicMock(returncode=1, stderr="boom", stdout=""))
-
-    assert sut.dismiss_superseded(make_candidate(sut)) == ["cannot read the reviews: boom"]
-
-
-def test_dismiss_superseded_reports_a_refused_dismissal(sut, mocker):
-    run = mocker.patch.object(sut, "run")
-    run.side_effect = [
-        MagicMock(returncode=0, stderr="", stdout=json.dumps(graphql_pull(bot_block("R1", "old")))),
-        MagicMock(returncode=0, stderr="", stdout=json.dumps({"errors": [{"message": "no write"}]})),
-    ]
-
-    assert sut.dismiss_superseded(make_candidate(sut)) == ["dismiss R1 failed: no write"]
-
-
-def test_confirm_posted_reports_a_block_it_could_not_lift(sut, mocker, capsys):
+def test_confirm_posted_makes_no_forge_write(sut, mocker):
     mocker.patch.object(sut, "pr_state", return_value=make_state(sut, reviewed_on_head=True))
-    mocker.patch.object(sut, "dismiss_superseded", return_value=["cannot read the reviews: boom"])
+    run = mocker.patch.object(sut, "run")
 
     assert sut.confirm_posted(
         make_candidate(sut, number=7), "os-autoinst-review", make_outcome(sut, ok=True), dry_run=False
     ) == (True, "")
-    assert "warn os-autoinst/openQA#7: cannot read the reviews: boom" in capsys.readouterr().out
-
-
-def test_confirm_posted_lifts_the_blocks_of_the_previous_heads(sut, mocker):
-    mocker.patch.object(sut, "pr_state", return_value=make_state(sut, reviewed_on_head=True))
-    dismiss = mocker.patch.object(sut, "dismiss_superseded", return_value=[])
-
-    assert sut.confirm_posted(
-        make_candidate(sut, number=7), "os-autoinst-review", make_outcome(sut, ok=True), dry_run=False
-    ) == (True, "")
-    assert dismiss.call_args.args[0].number == 7
+    assert run.call_count == 0
 
 
 def test_reply_landed_reads_the_thread(sut, mocker):
