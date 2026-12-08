@@ -54,6 +54,7 @@ def args(**overrides: object) -> argparse.Namespace:
         "runner": "pi",
         "model": "",
         "apply": False,
+        "apply_comments": False,
         "timeout": 3600.0,
         "worktree_root": "/tmp/wt-root",
         "cache": "",
@@ -457,6 +458,29 @@ def test_session_command_runs_pi_in_the_worktree(sut, tmp_path):
     assert cmd == ["pi", "--mode", "json", "-p", "/pr-watch https://github.com/os-autoinst/openQA/pull/8141 --cycles 1"]
 
 
+def test_session_command_withholds_replies_by_default(sut, tmp_path):
+    cmd = sut.session_command(
+        make_pr(sut), worktree(sut, tmp_path), runner="pi", model="", apply=True, post_replies=False
+    )
+    assert cmd[-1] == "/pr-watch https://github.com/os-autoinst/openQA/pull/8141 --cycles 1 --auto"
+    assert "--post-replies" not in cmd[-1]
+
+
+def test_session_command_posts_replies_only_when_permitted(sut, tmp_path):
+    cmd = sut.session_command(
+        make_pr(sut), worktree(sut, tmp_path), runner="pi", model="", apply=True, post_replies=True
+    )
+    assert cmd[-1].endswith("--cycles 1 --auto --post-replies")
+
+
+def test_session_command_can_post_replies_without_pushing(sut, tmp_path):
+    cmd = sut.session_command(
+        make_pr(sut), worktree(sut, tmp_path), runner="pi", model="", apply=False, post_replies=True
+    )
+    assert cmd[-1].endswith("--cycles 1 --post-replies")
+    assert "--auto" not in cmd[-1]
+
+
 def test_session_command_passes_the_model_and_apply_to_pi(sut, tmp_path):
     cmd = sut.session_command(make_pr(sut), worktree(sut, tmp_path), runner="pi", model="m", apply=True)
     assert cmd == [
@@ -494,6 +518,13 @@ def test_session_env_marks_the_run_unattended(sut, mocker, apply, present):
     env = sut.session_env(make_pr(sut), apply=apply, jobs=1)
     assert env["PR_SWEEP"] == "1"
     assert ("PR_SWEEP_APPLY" in env) is present
+
+
+@pytest.mark.parametrize(("post_replies", "present"), [(True, True), (False, False)])
+def test_session_env_allows_comments_only_when_permitted(sut, mocker, post_replies, present):
+    mocker.patch.dict("os.environ", {"PR_SWEEP_APPLY_COMMENTS": "1"}, clear=True)
+    env = sut.session_env(make_pr(sut), apply=False, jobs=1, post_replies=post_replies)
+    assert ("PR_SWEEP_APPLY_COMMENTS" in env) is present
 
 
 def test_session_env_drops_the_parent_session_identity(sut, mocker):
@@ -604,7 +635,13 @@ def test_sweep_runs_the_sessions_in_parallel_and_reports_a_failure(sut, tmp_path
 
 def test_parse_args_defaults_to_the_audit(sut):
     parsed = sut.parse_args([])
-    assert (parsed.author, parsed.jobs, parsed.run, parsed.apply) == ("@me", 1, False, False)
+    assert (parsed.author, parsed.jobs, parsed.run, parsed.apply, parsed.apply_comments) == (
+        "@me",
+        1,
+        False,
+        False,
+        False,
+    )
 
 
 def test_parse_args_takes_the_model_from_the_environment(sut, mocker):
@@ -646,6 +683,14 @@ def test_main_lets_apply_imply_a_run(sut, mocker):
     sweep = mocker.patch.object(sut, "sweep", return_value=0)
     assert sut.main(["--apply"]) == 0
     assert sweep.call_args.args[1].run is True
+
+
+def test_main_lets_apply_comments_imply_a_run_without_pushing(sut, mocker):
+    mocker.patch.object(sut, "infer_repo", return_value="o/r")
+    mocker.patch.object(sut, "fetch_prs", return_value=[make_pr(sut, decision="CHANGES_REQUESTED")])
+    sweep = mocker.patch.object(sut, "sweep", return_value=0)
+    assert sut.main(["--apply-comments"]) == 0
+    assert (sweep.call_args.args[1].run, sweep.call_args.args[1].apply) == (True, False)
 
 
 def test_main_rejects_apply_together_with_prepare(sut, capsys):

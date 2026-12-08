@@ -10,7 +10,10 @@ validates the worktrees; ``--run`` spawns one nested session per usable worktree
 (``pi -p "/pr-watch <url> --cycles 1"``, or ``opencode run --command pr-watch`` with
 ``--runner opencode``), tees it to ``<cache>/logs/<slug>.log`` and records the head it worked on
 in ``<cache>/<slug>.json``. A session changes nothing unless ``--apply`` is given, which exports
-``PR_SWEEP_APPLY=1`` for it. ``-j N`` runs N sessions at once; above 1 every session gets its own
+``PR_SWEEP_APPLY=1`` for it; it posts no public reply unless ``--apply-comments`` is given as well,
+which adds ``--post-replies`` and exports ``PR_SWEEP_APPLY_COMMENTS=1``. Without it a session writes
+the reply body to ``~/.cache/pr-followup/drafts/<owner>-<repo>-<n>.md`` and names it. ``-j N`` runs N sessions at
+once; above 1 every session gets its own
 ``TEST_PG_PATH`` so openQA's suites do not share one PostgreSQL cluster. A PR that cannot be
 worked is reported with the reason and the sweep continues; the exit code is 1 when any session
 failed.
@@ -309,9 +312,12 @@ def model_flags(model: str, flag: str) -> list[str]:
     return [flag, model] if model else []
 
 
-def session_command(pr: Pr, worktree: Worktree, *, runner: str, model: str, apply: bool) -> list[str]:
+def session_command(
+    pr: Pr, worktree: Worktree, *, runner: str, model: str, apply: bool, post_replies: bool = False
+) -> list[str]:
     """Build the nested session invocation for one PR."""
-    arguments = f"{pr.url} --cycles 1" + (" --auto" if apply else "")
+    flags = (" --auto" if apply else "") + (" --post-replies" if post_replies else "")
+    arguments = f"{pr.url} --cycles 1{flags}"
     if runner == "opencode":
         return [
             "opencode",
@@ -327,13 +333,16 @@ def session_command(pr: Pr, worktree: Worktree, *, runner: str, model: str, appl
     return ["pi", *model_flags(model, "--model"), "--mode", "json", "-p", f"/pr-watch {arguments}"]
 
 
-def session_env(pr: Pr, *, apply: bool, jobs: int) -> dict[str, str]:
+def session_env(pr: Pr, *, apply: bool, jobs: int, post_replies: bool = False) -> dict[str, str]:
     """Return the session environment: unattended, and its own test cluster when running in parallel."""
     env = {name: value for name, value in os.environ.items() if name not in PARENT_SESSION_VARS}
     env["PR_SWEEP"] = "1"
     env.pop("PR_SWEEP_APPLY", None)
+    env.pop("PR_SWEEP_APPLY_COMMENTS", None)
     if apply:
         env["PR_SWEEP_APPLY"] = "1"
+    if post_replies:
+        env["PR_SWEEP_APPLY_COMMENTS"] = "1"
     if jobs > 1 and not env.get("TEST_PG_PATH"):
         env["TEST_PG_PATH"] = f"{TEST_DB_ROOT}/tpg-sweep-{pr.number}"
     return env
@@ -384,9 +393,11 @@ def sweep_one(pr: Pr, worktree: Worktree, args: argparse.Namespace, log_dir: Pat
         return Outcome(pr, worktree, worktree.state, Path(), worktree.reason or UNUSABLE[worktree.state])
     log = log_dir / f"{pr.slug}.log"
     code = run_logged(
-        session_command(pr, worktree, runner=args.runner, model=args.model, apply=args.apply),
+        session_command(
+            pr, worktree, runner=args.runner, model=args.model, apply=args.apply, post_replies=args.apply_comments
+        ),
         cwd=worktree.path,
-        env=session_env(pr, apply=args.apply, jobs=args.jobs),
+        env=session_env(pr, apply=args.apply, jobs=args.jobs, post_replies=args.apply_comments),
         log=log,
         timeout=args.timeout,
     )
@@ -506,6 +517,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--apply", action="store_true", help="let the nested session fix, verify, commit and push (implies --run)"
     )
     parser.add_argument(
+        "--apply-comments",
+        action="store_true",
+        help="also let it post thread replies; without it the body goes to ~/.cache/pr-followup/drafts",
+    )
+    parser.add_argument(
         "--timeout", type=float, default=DEFAULT_TIMEOUT, help=f"seconds per session (default: {DEFAULT_TIMEOUT:.0f})"
     )
     parser.add_argument(
@@ -522,7 +538,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Audit, prepare or sweep the own open PRs that owe an answer."""
     args = parse_args(argv)
-    if args.apply:
+    if args.apply or args.apply_comments:
         args.run = True
     if args.prepare and args.run:
         print("error: --prepare and --run are mutually exclusive", file=sys.stderr)
