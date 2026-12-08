@@ -35,6 +35,7 @@ from typing import Any, cast
 
 DEFAULT_WORKTREE_ROOT = Path.home() / "local" / "worktrees"
 DEFAULT_CACHE = Path.home() / ".cache" / "pr-sweep"
+DRAFT_DIR = Path.home() / ".cache" / "pr-followup" / "drafts"
 DEFAULT_AUTHOR = "@me"
 DEFAULT_LIMIT = 50
 DEFAULT_TIMEOUT = 3600.0
@@ -353,6 +354,11 @@ def ledger_path(cache: Path, pr: Pr) -> Path:
     return cache / f"{pr.slug}.json"
 
 
+def draft_path(pr: Pr) -> Path:
+    """Return the draft a session without --post-replies writes its reply body to."""
+    return DRAFT_DIR / f"{pr.slug}.md"
+
+
 def write_ledger(cache: Path, pr: Pr, *, status: str, log: Path) -> None:
     """Record the head a session worked on and how it ended."""
     path = ledger_path(cache, pr)
@@ -403,7 +409,9 @@ def sweep_one(pr: Pr, worktree: Worktree, args: argparse.Namespace, log_dir: Pat
     )
     if code == 0:
         write_ledger(cache_dir(args), pr, status="ok", log=log)
-        return Outcome(pr, worktree, "ok", log)
+        draft = draft_path(pr)
+        written = draft.exists() and draft.stat().st_size > 0
+        return Outcome(pr, worktree, "ok", log, "draft written" if written else "no draft")
     status = "timeout" if code == TIMEOUT_EXIT else "failed"
     write_ledger(cache_dir(args), pr, status=status, log=log)
     return Outcome(pr, worktree, status, log, f"exit {code}")
@@ -419,7 +427,11 @@ def print_prs(prs: list[Pr]) -> None:
 
 def print_outcome(outcome: Outcome) -> None:
     """Print one result line naming the worktree or the reason it was not worked."""
-    detail = str(outcome.log) if outcome.log.name else outcome.reason
+    detail = (
+        f"{outcome.log}  {outcome.reason}"
+        if outcome.reason and outcome.log.name
+        else outcome.reason or str(outcome.log)
+    )
     print(
         f"{outcome.status:13}  {outcome.pr.repo}#{outcome.pr.number}  {outcome.worktree.path}  {detail}",
         file=sys.stderr,
@@ -445,6 +457,8 @@ def sweep(prs: list[Pr], args: argparse.Namespace) -> int:
         for pr, worktree in prepared:
             print(f"{pr.number:>6}  {worktree.state:14}  {worktree.path}")
         return 0
+    if not args.apply_comments:
+        DRAFT_DIR.mkdir(parents=True, exist_ok=True)
     if args.jobs > 1:
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             outcomes = list(pool.map(lambda item: sweep_one(item[0], item[1], args, log_dir), prepared))

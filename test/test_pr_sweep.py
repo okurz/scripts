@@ -566,9 +566,16 @@ def test_run_logged_reports_a_timeout(sut, tmp_path, mocker):
 def test_sweep_one_runs_the_session_and_records_it(sut, cache, tmp_path, mocker):
     logged = mocker.patch.object(sut, "run_logged", return_value=0)
     outcome = sut.sweep_one(make_pr(sut), worktree(sut, tmp_path), args(), tmp_path)
-    assert (outcome.status, outcome.reason) == ("ok", "")
+    assert (outcome.status, outcome.reason) == ("ok", "no draft")
     assert json.loads((cache / "os-autoinst-openQA-8141.json").read_text(encoding="utf-8"))["status"] == "ok"
     assert logged.call_args.kwargs["cwd"] == tmp_path / "wt"
+
+
+def test_sweep_one_reports_a_written_draft(sut, tmp_path, mocker):
+    mocker.patch.object(sut, "run_logged", return_value=0)
+    mocker.patch.object(sut, "DRAFT_DIR", tmp_path)
+    (tmp_path / "os-autoinst-openQA-8141.md").write_text("Pending approval: fix.\n", encoding="utf-8")
+    assert sut.sweep_one(make_pr(sut), worktree(sut, tmp_path), args(), tmp_path).reason == "draft written"
 
 
 def test_sweep_one_names_a_failing_session(sut, tmp_path, mocker):
