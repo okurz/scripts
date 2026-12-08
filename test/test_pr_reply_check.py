@@ -51,6 +51,15 @@ def test_a_closing_question_is_a_blocker(sut):
     assert rules(findings) == ["question-ending"]
 
 
+def test_a_placeholder_commit_is_a_blocker(sut):
+    findings = sut.check("Pending approval: three-line fix.\n\nPushed <sha>: the alternative now matches.\n")
+    assert rules(findings) == ["phantom-decision"]
+
+
+def test_a_draft_awaiting_approval_passes(sut):
+    assert sut.check("Pending approval: three-line fix in Setup.pm.\n\nThe regex now matches the reason.\n") == []
+
+
 def test_a_missing_decision_is_a_blocker_unless_allowed(sut):
     body = "The call sites are in autotest.pm only.\n"
     assert rules(sut.check(body)) == ["missing-decision"]

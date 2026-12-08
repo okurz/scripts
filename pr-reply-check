@@ -13,6 +13,7 @@ Rules:
 - reader-request: an imperative or conditional that asks the reviewer for evidence.
 - hedged-decision: "I think/believe/guess" in the closing paragraph, where the decision belongs.
 - question-ending: the reply ends with a question instead of a decision.
+- phantom-decision: a `Pushed ...` line names no commit, e.g. the placeholder `<sha>`.
 - missing-decision: no line states one of the accepted decisions.
 """
 
@@ -39,9 +40,11 @@ READER_REQUEST = re.compile(
 )
 HEDGED_DECISION = re.compile(r"\bI (?:think|believe|guess)\b", re.IGNORECASE)
 DECISION = re.compile(
-    r"^(?:pushed|closing|closed|keeping|kept|re-?scoped|reverted|no change)\b",
+    r"^(?:pushed|closing|closed|keeping|kept|re-?scoped|reverted|no change|pending approval)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+PUSHED = re.compile(r"^pushed\s+(\S+)", re.IGNORECASE | re.MULTILINE)
+COMMIT = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
 LAST_CHAR = -1
 
 
@@ -116,6 +119,16 @@ def closing_findings(line: int, sentence: str) -> list[Finding]:
     return findings
 
 
+def phantom_finding(body: str, match: re.Match[str]) -> Finding:
+    """Return the finding of a `Pushed` line that names no commit."""
+    return Finding(
+        "phantom-decision",
+        BLOCKER,
+        body[: match.start()].count("\n") + 1,
+        f'"Pushed {match.group(1)}" names no commit; a draft says "Pending approval: <fix set>"',
+    )
+
+
 def check(body: str, *, require_decision: bool = True) -> list[Finding]:
     """Return every finding of a reply body, in reading order."""
     findings = [
@@ -125,25 +138,19 @@ def check(body: str, *, require_decision: bool = True) -> list[Finding]:
         if (finding := modal_finding(line, sentence)) is not None
     ]
     line, text = closing(body)
-    for sentence in sentences(text):
-        findings.extend(closing_findings(line, sentence))
+    findings.extend(finding for sentence in sentences(text) for finding in closing_findings(line, sentence))
+    findings.extend(
+        phantom_finding(body, match)
+        for match in PUSHED.finditer(body)
+        if not COMMIT.match(match.group(1).rstrip(":.,;"))
+    )
     if require_decision and not DECISION.search(body):
         findings.append(
             Finding(
                 "missing-decision",
                 BLOCKER,
                 len(body.splitlines()),
-                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change)",
-            )
-        )
-    return findings
-    if require_decision and not DECISION.search(body):
-        findings.append(
-            Finding(
-                "missing-decision",
-                BLOCKER,
-                len(body.splitlines()),
-                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change)",
+                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change, Pending approval)",
             )
         )
     return findings
