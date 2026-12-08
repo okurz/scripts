@@ -185,7 +185,12 @@ max-complexity = 9
 "mac-to-ipv6" = ["T201"]
 "obs-pr-repair" = ["T201"]
 "redmine-fetcher" = ["T201"]
-"pr-sweep" = ["S108", "T201"]
+"pr-sweep" = [
+    "PLR0913",  # the nested session takes runner, model and two permissions as one argv
+    "S108",
+    "T201",
+]
+"pr-reply-check" = ["T201"]
 "review-bot-batch" = ["T201", "PLR0913"]
 "review-bot-cleanup" = ["T201", "PLR0913", "PLR0917"]
 "review-sandbox-argv" = [

@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Reject a PR thread reply that a reviewer cannot parse: no antecedent, no decision, or a request back.
+
+Reads the reply body from a file or stdin and prints one line per finding, then one summary line.
+Exit 1 when a blocker is found, so a posting step can gate on the exit code and never post text that
+hands the thread back to the reviewer.
+
+Rules:
+- ambiguous-modal: a modal plus a verb that reads as both "merge" and "drop" ("should go"), anywhere
+  in the reply.
+- bare-pronoun: the closing paragraph opens a sentence with this/it/that and a verb, naming no noun.
+  Advisory, since a preceding sentence can supply the antecedent.
+- reader-request: an imperative or conditional that asks the reviewer for evidence.
+- hedged-decision: "I think/believe/guess" in the closing paragraph, where the decision belongs.
+- question-ending: the reply ends with a question instead of a decision.
+- missing-decision: no line states one of the accepted decisions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+BLOCKER = "blocker"
+WARNING = "warning"
+
+AMBIGUOUS_MODAL = re.compile(r"\b(?:should|must|needs? to|has to)\s+(?:go|work|happen|stick|stay)\b", re.IGNORECASE)
+BARE_PRONOUN = re.compile(
+    r"^(?:this|it|that)\s+(?:should|must|needs?|is|was|will|would|can|could|may|might|has|does|seems|looks)\b",
+    re.IGNORECASE,
+)
+READER_REQUEST = re.compile(
+    r"\b(?:if you know|tell me|point me|show me|give me|let me know|name the (?:scenario|writer)"
+    r"|prove (?:it|that)|cite (?:it|that))\b",
+    re.IGNORECASE,
+)
+HEDGED_DECISION = re.compile(r"\bI (?:think|believe|guess)\b", re.IGNORECASE)
+DECISION = re.compile(
+    r"^(?:pushed|closing|closed|keeping|kept|re-?scoped|reverted|no change)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+LAST_CHAR = -1
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One rule violation with the line it was matched on."""
+
+    rule: str
+    severity: str
+    line: int
+    message: str
+
+
+def paragraphs(body: str) -> list[tuple[int, str]]:
+    """Return the reply as (first line number, joined text) pairs, one per paragraph."""
+    blocks: list[tuple[int, str]] = []
+    current: list[str] = []
+    start = 1
+    for number, raw in enumerate(body.splitlines(), start=1):
+        if raw.strip():
+            if not current:
+                start = number
+            current.append(raw.strip())
+            continue
+        if current:
+            blocks.append((start, " ".join(current)))
+            current = []
+    if current:
+        blocks.append((start, " ".join(current)))
+    return blocks
+
+
+def sentences(text: str) -> list[str]:
+    """Return the sentences of a paragraph."""
+    return [sentence.strip() for sentence in re.findall(r"[^.!?]+[.!?]?", text) if sentence.strip()]
+
+
+def closing(body: str) -> tuple[int, str]:
+    """Return the closing paragraph, where a reply states its decision."""
+    blocks = paragraphs(body)
+    return blocks[LAST_CHAR] if blocks else (1, "")
+
+
+def modal_finding(line: int, sentence: str) -> Finding | None:
+    """Return the ambiguity finding of a sentence, if it has one."""
+    match = AMBIGUOUS_MODAL.search(sentence)
+    if not match:
+        return None
+    return Finding(
+        "ambiguous-modal",
+        BLOCKER,
+        line,
+        f'"{match.group(0)}" reads as both "merge" and "drop"; name the decision',
+    )
+
+
+def closing_findings(line: int, sentence: str) -> list[Finding]:
+    """Return the findings of one sentence in the closing paragraph."""
+    findings: list[Finding] = []
+    if BARE_PRONOUN.search(sentence):
+        findings.append(Finding("bare-pronoun", WARNING, line, f'"{sentence[:40]}" names no subject; repeat the noun'))
+    match = READER_REQUEST.search(sentence)
+    if match:
+        findings.append(
+            Finding("reader-request", BLOCKER, line, f'"{match.group(0)}" asks the reviewer for the answer')
+        )
+    match = HEDGED_DECISION.search(sentence)
+    if match:
+        findings.append(Finding("hedged-decision", BLOCKER, line, f'"{match.group(0)}" hedges the decision'))
+    if sentence.endswith("?"):
+        findings.append(Finding("question-ending", BLOCKER, line, "the closing paragraph asks, it does not decide"))
+    return findings
+
+
+def check(body: str, *, require_decision: bool = True) -> list[Finding]:
+    """Return every finding of a reply body, in reading order."""
+    findings = [
+        finding
+        for line, text in paragraphs(body)
+        for sentence in sentences(text)
+        if (finding := modal_finding(line, sentence)) is not None
+    ]
+    line, text = closing(body)
+    for sentence in sentences(text):
+        findings.extend(closing_findings(line, sentence))
+    if require_decision and not DECISION.search(body):
+        findings.append(
+            Finding(
+                "missing-decision",
+                BLOCKER,
+                len(body.splitlines()),
+                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change)",
+            )
+        )
+    return findings
+    if require_decision and not DECISION.search(body):
+        findings.append(
+            Finding(
+                "missing-decision",
+                BLOCKER,
+                len(body.splitlines()),
+                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change)",
+            )
+        )
+    return findings
+
+
+def report(findings: list[Finding]) -> int:
+    """Print the findings and return the exit code."""
+    for finding in findings:
+        print(f"{finding.severity} {finding.rule} line {finding.line}: {finding.message}")
+    blockers = sum(1 for finding in findings if finding.severity == BLOCKER)
+    print(f"{blockers} blocker(s), {len(findings) - blockers} warning(s)")
+    return 1 if blockers else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Check the reply body and return the exit code."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("body", nargs="?", default="-", help="reply file, or - for stdin (default: -)")
+    parser.add_argument(
+        "--allow-no-decision",
+        action="store_true",
+        help="do not require a decision line, for a request for information rather than a reply",
+    )
+    args = parser.parse_args(argv)
+    text = sys.stdin.read() if args.body == "-" else Path(args.body).read_text(encoding="utf-8")
+    return report(check(text, require_decision=not args.allow_no_decision))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
