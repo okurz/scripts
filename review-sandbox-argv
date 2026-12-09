@@ -193,9 +193,12 @@ def build_argv(
     for path in MASKED_TMPFS:
         argv += ["--tmpfs", path]
     argv += ["--tmpfs", str(home)]
+    # The review bot's command and gate live in os-autoinst/review-assistant, and the personal config
+    # only links to that checkout: a sandbox that binds the config alone reads broken links.
     for path in (
         home / "bin",
         home / ".config" / "opencode",
+        home / "local" / "os-autoinst" / "review-assistant",
         home / ".agents" / "skills",
         home / ".pi" / "agent",
         home / ".gitconfig",

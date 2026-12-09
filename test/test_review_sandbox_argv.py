@@ -21,6 +21,7 @@ def sandbox_home(tmp_path):
     token.parent.mkdir(parents=True)
     token.write_text("read-token-value\n", encoding="utf-8")
     (home / ".gitconfig").write_text("[user]\n", encoding="utf-8")
+    (home / "local" / "os-autoinst" / "review-assistant").mkdir(parents=True)
     return home
 
 
@@ -188,7 +189,8 @@ def test_argv_binds_the_session_inputs_and_outputs(sut, tmp_path, agent_dir, san
     git_dir = tmp_path / "cache"
     admin = git_dir / "worktrees" / "wt"
     read_token = sut.read_token_path(home)
-    for path in (home / "bin", home / ".gitconfig", read_token, git_dir):
+    review_bot = home / "local" / "os-autoinst" / "review-assistant"
+    for path in (home / "bin", home / ".gitconfig", read_token, git_dir, review_bot):
         assert binds(argv, "--ro-bind", path)
     for path in (admin, worktree, tmp_path):
         assert binds(argv, "--bind", path)
