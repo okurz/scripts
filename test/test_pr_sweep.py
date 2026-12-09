@@ -18,6 +18,7 @@ def cache(sut, mocker, tmp_path):
     """Point every ledger of a test at a temporary cache, never at ~/.cache/pr-sweep."""
     target = tmp_path / "cache"
     mocker.patch.object(sut, "DEFAULT_CACHE", target)
+    mocker.patch.object(sut, "DRAFT_DIR", target / "drafts")
     return target
 
 
@@ -638,6 +639,15 @@ def test_sweep_runs_the_sessions_in_parallel_and_reports_a_failure(sut, tmp_path
     mocker.patch.object(sut, "prepare_worktree", return_value=sut.Worktree(tmp_path / "wt", "ready"))
     mocker.patch.object(sut, "sweep_one", side_effect=lambda pr, wt, *_: sut.Outcome(pr, wt, "failed", Path()))
     assert sut.sweep([make_pr(sut), make_pr(sut, number=2)], args(run=True, jobs=2)) == 1
+
+
+def test_sweep_leaves_the_draft_directory_alone_when_applying_comments(sut, tmp_path, mocker, cache):
+    mocker.patch.object(sut, "primary_checkout", return_value=Path("/p"))
+    mocker.patch.object(sut, "prepare_worktree", return_value=sut.Worktree(tmp_path / "wt", "ready"))
+    outcome = sut.Outcome(make_pr(sut), sut.Worktree(tmp_path / "wt", "ready"), "ok", tmp_path / "run.log")
+    mocker.patch.object(sut, "sweep_one", return_value=outcome)
+    assert sut.sweep([make_pr(sut)], args(run=True, apply_comments=True)) == 0
+    assert not (cache / "drafts").exists()
 
 
 def test_parse_args_defaults_to_the_audit(sut):

@@ -81,3 +81,7 @@ def test_main_reads_stdin_and_passes_a_decisive_reply(sut, mocker, capsys):
     mocker.patch("sys.stdin.read", return_value=CORRECTED)
     assert sut.main([]) == 0
     assert "0 blocker(s)" in capsys.readouterr().out
+
+
+def test_paragraphs_reports_the_first_line_of_each_block(sut):
+    assert sut.paragraphs("one\ntwo\n\n\nthree\n\n") == [(1, "one two"), (5, "three")]
