@@ -149,7 +149,7 @@ ledger, so a `--dry-run` reports the day's merge budget and the heads still wait
 Keeps `review-bot-batch --watch` alive on a flaky GitHub: it replaces a slice whose census aborted
 on a transient `HTTP 502` instead of letting it sleep `--interval`, idles while the 24 h review quota
 (`QUOTA_GLOBAL`, read from the tool so a raised cap needs no edit here) is exhausted, and decides
-liveness from the process tree and `/var/tmp/review-bot`, never from `/tmp/cycle.log`, which a running
+liveness from the process tree and `/var/tmp/review-bot`, never from the slice log, which a running
 session does not touch.
 
 ```bash
@@ -174,11 +174,16 @@ The loop runs detached, so a new session neither owns nor disturbs it. Read befo
 
 ```bash
 ps -eo pid,args | grep 'review-loop-supervis[e]'          # exactly one supervisor, or none
-tail -5 /tmp/cycle.log                                    # census:, ok/skip/defer/withheld/FAILED, done:
-tail -3 /tmp/supervise.out                                # restart lines and quota idles
-for p in ok skip defer withheld FAILED; do printf '%s %s\n' "$p" "$(grep -cE "^$p " /tmp/cycle.log)"; done
+loop=${REVIEW_LOOP_LOG:-$HOME/.cache/review-bot/cycle.log}
+tail -5 "$loop"                                           # census:, ok/skip/defer/withheld/FAILED, done:
+tail -3 "$(dirname "$loop")/supervisor.log"               # restart lines and quota idles
+for p in ok skip defer withheld FAILED; do printf '%s %s\n' "$p" "$(grep -cE "^$p " "$loop")"; done
 ls -td /var/tmp/review-bot/*/ | head -1                    # the cycle in flight, one log per pull request
 ```
+
+Both logs live under `~/.cache/review-bot/` so a reboot keeps them: the slice output at
+`$REVIEW_LOOP_LOG` (default `cycle.log`, and `review-loop.service` sets the same value), the
+supervisor's own stdout in `supervisor.log` beside it.
 
 - Never start a second supervisor or batch: every shard holds `flock` on `/tmp/slice.pid.<n>.lock`,
   and a duplicated shard reviews the same pull request twice (`openSUSE/qem-bot#699`, hidden as

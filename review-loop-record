@@ -8,7 +8,8 @@ note="${1:?usage: review-loop-record <observation> [plan ...]}"
 shift
 plans="${*:-011_census_survives_heavy_search_502.md 012_classify_session_outcome_not_api_visibility.md}"
 
-log=/tmp/cycle.log
+log="${REVIEW_LOOP_LOG:-${HOME}/.cache/review-bot/cycle.log}"
+[ -f "$log" ] || { echo "review-loop-record: no cycle log at ${log} (set REVIEW_LOOP_LOG)" >&2; exit 1; }
 totals=$(for p in ok skip defer FAILED; do printf '%s=%s ' "$p" "$(grep -cE "^$p " "$log")"; done)
 census_ok=$(grep -c '^census: ' "$log")
 census_bad=$(grep -c 'census failed' "$log")
