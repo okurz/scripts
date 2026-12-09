@@ -1,10 +1,13 @@
 #!/bin/bash
 
+# bwrap masks $HOME with a tmpfs, so every bind below must target the real home
+USER_HOME="${HOME:?HOME is unset}"
+
 # Find the opencode executable
 OPENCODE_BIN=$(which opencode 2>/dev/null)
 if [ -z "$OPENCODE_BIN" ]; then
     # Fallback to standard location
-    OPENCODE_BIN="/home/okurz/.npm-packages/bin/opencode"
+    OPENCODE_BIN="$USER_HOME/.npm-packages/bin/opencode"
 fi
 
 if [ ! -f "$OPENCODE_BIN" ]; then
@@ -14,9 +17,6 @@ fi
 
 # The directory we are currently working in (absolute path)
 WORKSPACE=$(pwd -P)
-
-# Determine user home directory and name
-USER_HOME="/home/okurz"
 
 # Execute bubblewrap sandbox
 exec bwrap \
