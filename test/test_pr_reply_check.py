@@ -56,8 +56,9 @@ def test_a_placeholder_commit_is_a_blocker(sut):
     assert rules(findings) == ["phantom-decision"]
 
 
-def test_a_draft_awaiting_approval_passes(sut):
-    assert sut.check("Pending approval: three-line fix in Setup.pm.\n\nThe regex now matches the reason.\n") == []
+def test_a_deferred_decision_is_not_a_post(sut):
+    findings = sut.check("Pending approval: three-line fix in Setup.pm.\n\nThe regex now matches the reason.\n")
+    assert rules(findings) == ["missing-decision"]
 
 
 def test_a_missing_decision_is_a_blocker_unless_allowed(sut):

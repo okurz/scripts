@@ -40,7 +40,7 @@ READER_REQUEST = re.compile(
 )
 HEDGED_DECISION = re.compile(r"\bI (?:think|believe|guess)\b", re.IGNORECASE)
 DECISION = re.compile(
-    r"^(?:pushed|closing|closed|keeping|kept|re-?scoped|reverted|no change|pending approval)\b",
+    r"^(?:pushed|closing|closed|keeping|kept|re-?scoped|reverted|no change)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 PUSHED = re.compile(r"^pushed\s+(\S+)", re.IGNORECASE | re.MULTILINE)
@@ -150,7 +150,7 @@ def check(body: str, *, require_decision: bool = True) -> list[Finding]:
                 "missing-decision",
                 BLOCKER,
                 len(body.splitlines()),
-                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change, Pending approval)",
+                "no decision line (Pushed, Closing, Keeping, Re-scoped, Reverted, No change); a reply awaiting a push is a draft, not a post",
             )
         )
     return findings
