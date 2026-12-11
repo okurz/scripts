@@ -1,14 +1,21 @@
 """Tests for opencode-bwrap: the confined session must reach the provider secrets directory."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
 BWRAP = "/usr/bin/bwrap"
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 REPO = Path(__file__).resolve().parent.parent
 OPENCODE2 = Path.home() / ".local" / "opencode2" / "bin" / "opencode2"
+
+
+def plain(output: str) -> str:
+    """Strip the color codes that opencode-bwrap forces with FORCE_COLOR=3."""
+    return ANSI_ESCAPE.sub("", output)
 
 
 def fake_home(root):
@@ -53,4 +60,4 @@ def test_the_confined_session_runs_the_installed_opencode():
         [str(REPO / "opencode-bwrap"), "--version"], capture_output=True, text=True, timeout=120, check=False
     )
     assert result.returncode == 0, result.stderr
-    assert "opencode v" in result.stdout
+    assert "opencode v" in plain(result.stdout)
