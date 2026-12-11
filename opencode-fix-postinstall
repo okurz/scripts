@@ -1,1 +1,23 @@
-(cd ~/.npm-packages/lib/node_modules/opencode-ai/ && node postinstall.mjs)
+#!/bin/sh
+# opencode ships its real binary in a platform package, and only the package postinstall copies it
+# into bin/. ~/.npmrc sets ignore-scripts=true, so every update leaves npm's stub launcher behind.
+set -u
+
+status=0
+found=0
+for package in \
+    "$HOME/.local/opencode2/lib/node_modules/@opencode/cli" \
+    "$HOME/.local/opencode1/lib/node_modules/opencode-ai" \
+    "$HOME/.npm-packages/lib/node_modules/opencode-ai"
+do
+    [ -f "$package/postinstall.mjs" ] || continue
+    found=1
+    echo "==> $package"
+    (cd "$package" && node postinstall.mjs) || status=1
+done
+
+if [ "$found" = 0 ]; then
+    echo "No opencode package with a postinstall found below $HOME/.local or $HOME/.npm-packages" >&2
+    exit 1
+fi
+exit "$status"
