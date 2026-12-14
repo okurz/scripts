@@ -198,6 +198,26 @@ supervisor's own stdout in `supervisor.log` beside it.
 - `review-loop-record "<finding>"` appends the measured line plus the loop counters to the
   `## Findings log` of the plan that owns it.
 
+### unison-gen-ignores
+
+Emits `ignore = BelowPath {path}` profile lines for the paths a non-root unison run
+could not access. Unison reports every root-owned directory it cannot open
+(`Permission denied [opendir(...)]`) and every root-only file it cannot checksum
+(`Error in digesting ...`); there is no global switch to ignore them (upstream issues
+#660, #867), so each path needs an explicit rule. Reads unison output from stdin or
+files and prints one pasteable line per path, deduplicated, sorted, and dropping
+children of a broader rule.
+
+```bash
+# Regenerate after new root-only paths appear (package updates, log rotation, a new service)
+unison -ui text -terse -batch linux-28d8_backup.qa.suse.de-complete 2>&1 | unison-gen-ignores
+# Or parse a saved log
+unison-gen-ignores /path/to/unison.log
+```
+
+Rules for the complete-root backup live in `~/.unison/linux-28d_common.prf`; see
+`~/documents/Computer/synchronisierung.txt` for the backup setup and tuning.
+
 ## Development and testing
 
 Python dependencies and virtual environments are managed using [uv](https://github.com/astral-sh/uv).
