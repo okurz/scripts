@@ -594,14 +594,41 @@ RULE_CASES: list[dict[str, Any]] = [
         "expected": "G5 version: no diff section for perl-Data-Dump.spec",
     },
     {
-        "id": "G6 refuses a build dependency delta",
+        "id": "G6 accepts an added build dependency",
         "mutate": lambda pull: pull.update(
             diff=pull["diff"].replace(
                 "+Provides:       perl(Data::Dump) = %{version}",
-                "+BuildRequires:  perl(Module::CoreList)\n+Provides:       perl(Data::Dump) = %{version}",
+                "+BuildRequires:  perl(Module::CoreList) >= 5.20260120\n+Provides:       perl(Data::Dump) = %{version}",
             )
         ),
-        "expected": "G6 spec delta: unexpected spec key BuildRequires",
+    },
+    {
+        "id": "G6 accepts a removed runtime dependency",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace(
+                "+Provides:       perl(Data::Dump) = %{version}",
+                "-Requires:       perl(autovivification)\n+Provides:       perl(Data::Dump) = %{version}",
+            )
+        ),
+    },
+    {
+        "id": "G6 accepts an added perl package dependency",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace(
+                "+Provides:       perl(Data::Dump) = %{version}",
+                "+Requires:       perl-Math-BigInt >= 1.999701\n+Provides:       perl(Data::Dump) = %{version}",
+            )
+        ),
+    },
+    {
+        "id": "G6 refuses a dependency that is not a perl module",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace(
+                "+Provides:       perl(Data::Dump) = %{version}",
+                "+BuildRequires:  gcc\n+Provides:       perl(Data::Dump) = %{version}",
+            )
+        ),
+        "expected": "G6 spec delta: unexpected build_requires value gcc",
     },
     {
         "id": "G6 refuses another macro",
@@ -1219,7 +1246,7 @@ def test_digest_section_lists_every_action_and_the_witness(sut):
     rows = [
         sut.Row(f"{REPO}!1", "merge", facts={"version": "1.280.0", "build_url": BUILD_URL}),
         sut.Row("perl/a!2", "approved"),
-        sut.Row("perl/b!3", "escalate", ("G6 spec delta: unexpected spec key BuildRequires",)),
+        sut.Row("perl/b!3", "escalate", ("G6 spec delta: unexpected build_requires value gcc",)),
         sut.Row("perl/c!4", "skip", ("skipped: WIP",)),
         sut.Row("perl/d!5", "merge"),
     ]
@@ -1232,7 +1259,7 @@ def test_digest_section_lists_every_action_and_the_witness(sut):
         f"- merge: {REPO}!1 1.280.0 — build {BUILD_URL}",
         "- merge: perl/d!5",
         "- approved: perl/a!2",
-        "- escalate: perl/b!3 — G6 spec delta: unexpected spec key BuildRequires",
+        "- escalate: perl/b!3 — G6 spec delta: unexpected build_requires value gcc",
         "- skip: perl/c!4 — skipped: WIP",
         "- witness: perl!6 picked-up",
     ]

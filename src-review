@@ -62,12 +62,21 @@ HUNK_HEADER = re.compile(r"^@@ -(?P<start>\d+)(?:,\d+)? \+\d+(?:,\d+)? @@")
 NORMALIZE_COMMENT = re.compile(r"^#\s+\S+\s+->\s+normalize\s+->\s+\S+$")
 COPYRIGHT_LINE = re.compile(r"^#\s*Copyright \(c\) \d{4} SUSE LLC( and contributors)?$")
 SPEC_KEY = re.compile(r"^(?P<key>[A-Za-z]\w*):\s*(?P<value>.*)$")
-SPEC_KINDS = {"Version": "version", "Source0": "source0", "Summary": "summary", "Provides": "provides"}
+SPEC_KINDS = {
+    "Version": "version",
+    "Source0": "source0",
+    "Summary": "summary",
+    "Provides": "provides",
+    "BuildRequires": "build_requires",
+    "Requires": "requires",
+}
 CPAN_VERSION_MACRO = re.compile(r"^%define\s+cpan_version\s+(?P<version>\S+)$")
 AUTOSETUP_MACRO = re.compile(r"^%autosetup\b")
 UNDEFINE_MACRO = re.compile(r"^%undefine\s+__perllib_provides$")
 PAIRED_KINDS = ("version", "copyright", "source0", "summary")
 SINGLE_KINDS = ("cpan_version", "normalize", "autosetup")
+DEPENDENCY_KINDS = ("build_requires", "requires")
+DEPENDENCY_VALUE = re.compile(r"^perl(?:\([\w:]+\)|-[A-Za-z0-9_.+-]+)?(?: >= [\w.]+)?$")
 MOVED_ALLOWANCE = {
     "summary": "Summary moved with different text",
     "source0": "Source0 change is not the %{version} -> %{cpan_version} token flip",
@@ -540,6 +549,14 @@ def check_unexpected(changes: Sequence[SpecChange]) -> str | None:
     return unexpected[0] if unexpected else None
 
 
+def check_dependencies(changes: Sequence[SpecChange]) -> str | None:
+    """Return why a dependency delta is not the perl module or package cpanspec lists."""
+    for change in changes:
+        if change.kind in DEPENDENCY_KINDS and not DEPENDENCY_VALUE.match(change.value):
+            return f"unexpected {change.kind} value {change.value}"
+    return None
+
+
 def check_pairs(changes: Sequence[SpecChange]) -> str | None:
     """Return why a spec key changed in a shape the allowance does not cover."""
     for kind in PAIRED_KINDS:
@@ -577,7 +594,13 @@ def check_moved_values(changes: Sequence[SpecChange]) -> str | None:
 def check_spec_delta(case: Case) -> str | None:
     """G6: the spec delta must stay inside the mechanical cpanspec vocabulary."""
     changes = spec_changes(case.pull)
-    return check_unexpected(changes) or check_pairs(changes) or check_blocks(changes) or check_moved_values(changes)
+    return (
+        check_unexpected(changes)
+        or check_dependencies(changes)
+        or check_pairs(changes)
+        or check_blocks(changes)
+        or check_moved_values(changes)
+    )
 
 
 def check_changes_shape(changes: FileDiff) -> str | None:
