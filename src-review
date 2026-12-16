@@ -9,6 +9,7 @@ stops after the approval, and `--digest` appends the run to the digest that name
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -43,6 +44,18 @@ MERGE_STYLE = "fast-forward-only"
 MERGE_ATTEMPTS = 2
 WITNESS_DELAY_MINUTES = 30
 APPROVAL_MARKER = "Automated trivial-update approval by src-review"
+SUBMISSION_MARKER = "Automated submission approval by src-review"
+SUBMISSION_REPOS = ("pool/openqa", "pool/os-autoinst")
+SUBMISSION_BRANCHES = ("leap-16.0", "leap-16.1")
+SUBMISSION_AUTHORS = frozenset({"os-autoinst-obs-workflow"})
+SUBMISSION_BODY = "os-autoinst-obs-auto-submit"
+LEGAL_REVIEWER = "legaldb"
+GROUP_REVIEWER = "opensuse-review"
+REVIEW_COMMANDS = re.compile(r"^(?:@opensuse-review\b|merge ok\b|review accept\b)")
+BOT_COMMENTERS = frozenset({"autogits_obs_staging_bot", "autogits-devel", "cpanmirror", LEGAL_REVIEWER, GROUP_REVIEWER})
+APPROVE_MODE = "approve"
+DEFAULT_MAX_APPROVALS = 10
+DEFAULT_MAX_APPROVALS_PER_DAY = 30
 REVIEW_REQUESTED_QUERY = "review_requested=true&type=pulls&state=open"
 BOOKKEEPING_REPOS = frozenset({"_ObsPrj"})
 WIP_MARKER = "WIP"
@@ -71,6 +84,8 @@ SPEC_KINDS = {
     "Requires": "requires",
 }
 CPAN_VERSION_MACRO = re.compile(r"^%define\s+cpan_version\s+(?P<version>\S+)$")
+OBSINFO_VERSION = re.compile(r"^version:\s*(?P<version>\S+)$")
+CHANGES_UPDATE = re.compile(r"^- Update to version (?P<version>\S+):$")
 AUTOSETUP_MACRO = re.compile(r"^%autosetup\b")
 UNDEFINE_MACRO = re.compile(r"^%undefine\s+__perllib_provides$")
 PAIRED_KINDS = ("version", "copyright", "source0", "summary")
@@ -123,6 +138,10 @@ class Policy:
     max_diff_lines: int = DEFAULT_MAX_DIFF_LINES
     max_merges: int = DEFAULT_MAX_MERGES_PER_RUN
     max_merges_per_day: int = DEFAULT_MAX_MERGES_PER_DAY
+    approve_repos: frozenset[str] = frozenset()
+    approve_branches: frozenset[str] = frozenset(SUBMISSION_BRANCHES)
+    max_approvals: int = DEFAULT_MAX_APPROVALS
+    max_approvals_per_day: int = DEFAULT_MAX_APPROVALS_PER_DAY
     settle_minutes: int = DEFAULT_SETTLE_MINUTES
 
 
@@ -133,6 +152,8 @@ class Context:
     now: datetime
     merges_today: int = 0
     merges_this_run: int = 0
+    approvals_today: int = 0
+    approvals_this_run: int = 0
 
 
 @dataclass(frozen=True)
@@ -216,7 +237,7 @@ def moment(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp)
 
 
-def refs_from_search(client: httpx.Client, orgs: Sequence[str]) -> list[PullRef]:
+def refs_from_search(client: httpx.Client, orgs: Iterable[str]) -> list[PullRef]:
     """Return the open review requests of orgs, minus the repos this tool never touches."""
     return [
         PullRef(repo=repo, number=item["number"])
@@ -224,6 +245,19 @@ def refs_from_search(client: httpx.Client, orgs: Sequence[str]) -> list[PullRef]
         for repo in (item["repository"]["full_name"],)
         if repo.split("/", 1)[0] in orgs and repo.rsplit("/", 1)[-1] not in BOOKKEEPING_REPOS
     ]
+
+
+def refs_from_repos(client: httpx.Client, policy: Policy) -> list[PullRef]:
+    """Return the open submissions on the branches this tool approves, never merges."""
+    refs = []
+    for repo in sorted(policy.approve_repos):
+        _, pulls = request(client, "GET", f"/api/v1/repos/{repo}/pulls?state=open&limit=100")
+        refs.extend(
+            PullRef(repo=repo, number=pull["number"])
+            for pull in pulls
+            if pull["base"]["ref"] in policy.approve_branches
+        )
+    return refs
 
 
 def skip_reasons(meta: dict[str, Any]) -> tuple[str, ...]:
@@ -248,6 +282,8 @@ def rows_from_pulls(
             decision = decide(pull, policy, context, replay=replay)
             if run is not None and decision.action == MERGE:
                 decision = run.apply(pull, decision)
+            elif run is not None and decision.action == APPROVED:
+                decision = run.approve_head(pull, decision)
             rows.append(
                 Row(pull=pull_label(pull), action=decision.action, reasons=decision.reasons, facts=decision.facts)
             )
@@ -336,6 +372,29 @@ def spec_changes(pull: dict[str, Any]) -> list[SpecChange]:
     return [classify_spec_line(sign, line) for sign, line in file_diff(pull, name).changes if line.strip()]
 
 
+def submission_version(pull: dict[str, Any]) -> str:
+    """Return the version the changes file and the obsinfo agree on, or raise UnparsableError."""
+    package = pull["meta"]["repo_name"]
+    updates: list[str] = []
+    for sign, line in file_diff(pull, f"{package}.changes").changes:
+        found = CHANGES_UPDATE.match(line)
+        if sign == ADDED and found:
+            updates.append(found["version"])
+    if not updates:
+        msg = "the changes file has no 'Update to version' entry"
+        raise UnparsableError(msg)
+    versions: list[str] = []
+    for sign, line in file_diff(pull, f"{package}.obsinfo").changes:
+        found = OBSINFO_VERSION.match(line)
+        if sign == ADDED and found:
+            versions.append(found["version"])
+    if versions != [updates[0]]:
+        found = versions[0] if versions else "none"
+        msg = f"the obsinfo version {found} is not the newest changes version {updates[0]}"
+        raise UnparsableError(msg)
+    return updates[0]
+
+
 def values(changes: Sequence[SpecChange], kind: str, sign: str) -> list[str]:
     """Return the values of one change kind and direction, in diff order."""
     return [change.value for change in changes if change.kind == kind and change.sign == sign]
@@ -357,6 +416,24 @@ def head_commit(pull: dict[str, Any]) -> dict[str, Any]:
             return commit
     msg = f"no commit for head {pull['meta']['head_sha']}"
     raise UnparsableError(msg)
+
+
+def reviews_at_head(pull: dict[str, Any], login: str) -> list[dict[str, Any]]:
+    """Return the standing approvals of one reviewer on the head commit."""
+    head = pull["meta"]["head_sha"]
+    return [
+        review
+        for review in pull["reviews"]
+        if review["author"] == login
+        and review["state"] == "APPROVED"
+        and not review["dismissed"]
+        and review["commit_id"] in {"", head}
+    ]
+
+
+def is_submission(pull: dict[str, Any], policy: Policy) -> bool:
+    """Return whether the pull request belongs to the approve-only submission profile."""
+    return pull["repo"] in policy.approve_repos
 
 
 def build_result(comment: dict[str, Any]) -> tuple[datetime, str, str] | None:
@@ -656,6 +733,20 @@ def cap_reason(context: Context, policy: Policy) -> str | None:
     return None
 
 
+def approval_cap_reason(context: Context, policy: Policy) -> str | None:
+    """Return why the approval budgets refuse one more approval."""
+    if context.approvals_this_run >= policy.max_approvals:
+        return f"--max-approvals of {policy.max_approvals} per run reached"
+    if context.approvals_today >= policy.max_approvals_per_day:
+        return f"{policy.max_approvals_per_day} approvals per day reached"
+    return None
+
+
+def check_approval_caps(case: Case) -> str | None:
+    """S8: the approval budgets must allow one more approval."""
+    return approval_cap_reason(case.context, case.policy)
+
+
 def check_caps(case: Case) -> str | None:
     """G9: the org, the diff size and the merge budgets must allow the merge."""
     meta, policy = case.pull["meta"], case.policy
@@ -682,6 +773,65 @@ def check_deny(case: Case) -> str | None:
     return f"{pkg} is on the --never list" if pkg in case.policy.never else None
 
 
+def check_submitter(case: Case) -> str | None:
+    """S1: only the OBS submission bot may hand this profile a pull request."""
+    meta = case.pull["meta"]
+    if meta["author"] not in SUBMISSION_AUTHORS:
+        return f"{meta['author']} is not the submission bot"
+    return None if SUBMISSION_BODY in meta["body"] else f"the body does not link {SUBMISSION_BODY}"
+
+
+def check_submission_state(case: Case) -> str | None:
+    """S2: the submission must target an allowed branch and carry no objection."""
+    meta = case.pull["meta"]
+    if meta["merged"] and not case.replay:
+        return "already merged"
+    if meta["draft"]:
+        return "draft"
+    if meta["base_ref"] not in case.policy.approve_branches:
+        return f"base is {meta['base_ref']}, not one of {sorted(case.policy.approve_branches)}"
+    standing = [
+        review
+        for review in case.pull["reviews"]
+        if review["state"] == "CHANGES_REQUESTED"
+        and not review["dismissed"]
+        and review["commit_id"] in {"", meta["head_sha"]}
+    ]
+    return "a CHANGES_REQUESTED stands" if standing else None
+
+
+def check_submission_version(case: Case) -> str | None:
+    """S4: the changes file and the obsinfo must name the same newest version."""
+    try:
+        submission_version(case.pull)
+    except UnparsableError as err:
+        return str(err)
+    return None
+
+
+def check_legal_review(case: Case) -> str | None:
+    """S5: legal must have approved this very head."""
+    return None if reviews_at_head(case.pull, LEGAL_REVIEWER) else f"{LEGAL_REVIEWER} has not approved the head"
+
+
+def check_group_review(case: Case) -> str | None:
+    """S6: the opensuse-review group must have approved this very head."""
+    return None if reviews_at_head(case.pull, GROUP_REVIEWER) else f"{GROUP_REVIEWER} has not approved the head"
+
+
+def check_questions(case: Case) -> str | None:
+    """S7: a human comment newer than the head needs a human, unless it is a review command."""
+    head = moment(head_commit(case.pull)["created"])
+    for comment in case.pull["comments"]:
+        if comment["author"] in BOT_COMMENTERS or comment["author"] == case.policy.actor:
+            continue
+        if moment(comment["created_at"]) < head or REVIEW_COMMANDS.match(comment["body"].strip().lower()):
+            continue
+        asked = comment["body"].strip().splitlines()[0][:80]
+        return f"{comment['author']} asked: {asked}"
+    return None
+
+
 RULES = (
     ("G1 author", check_author),
     ("G2 files", check_files),
@@ -696,6 +846,18 @@ RULES = (
     ("G11 deny list", check_deny),
 )
 
+SUBMISSION_RULES = (
+    ("S1 submitter", check_submitter),
+    ("S2 state", check_submission_state),
+    ("S3 build", check_build),
+    ("S4 version", check_submission_version),
+    ("S5 legal", check_legal_review),
+    ("S6 group review", check_group_review),
+    ("S7 questions", check_questions),
+    ("S8 caps", check_approval_caps),
+    ("S9 settle", check_settle),
+)
+
 
 def facts(case: Case) -> dict[str, Any]:
     """Return the facts the ledger and the approval body need, never raising."""
@@ -705,6 +867,10 @@ def facts(case: Case) -> dict[str, Any]:
         "version": "",
         "cpan_version": "",
     }
+    if is_submission(case.pull, case.policy):
+        with contextlib.suppress(UnparsableError):
+            found["version"] = submission_version(case.pull)
+        return found
     try:
         found["version"] = spec_value(case.pull, "version")
         found["cpan_version"] = spec_value(case.pull, "cpan_version")
@@ -716,15 +882,16 @@ def facts(case: Case) -> dict[str, Any]:
 def decide(pull: dict[str, Any], policy: Policy, context: Context, *, replay: bool = False) -> Decision:
     """Run the rule table over one snapshot; the first failing rule names the reason."""
     case = Case(pull=pull, policy=policy, context=context, replay=replay)
+    rules = SUBMISSION_RULES if is_submission(pull, policy) else RULES
     found = facts(case)
-    for name, rule in RULES:
+    for name, rule in rules:
         try:
             detail = rule(case)
         except UnparsableError as err:
             detail = str(err)
         if detail is not None:
             return Decision(action=ESCALATE, reasons=(f"{name}: {detail}",), facts=found)
-    return Decision(action=MERGE, reasons=(), facts=found)
+    return Decision(action=APPROVED if rules is SUBMISSION_RULES else MERGE, reasons=(), facts=found)
 
 
 def ledger_key(repo: str, number: int, head_sha: str) -> tuple[str, int, str]:
@@ -759,8 +926,28 @@ def merges_today(ledger: dict[tuple[str, int, str], dict[str, Any]], now: dateti
     ])
 
 
-def approval_body(label: str, facts: dict[str, Any]) -> str:
+def approvals_today(ledger: dict[tuple[str, int, str], dict[str, Any]], now: datetime) -> int:
+    """Return how many submissions this tool approved since midnight UTC."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return len([
+        state
+        for state in ledger.values()
+        if state.get("mode") == APPROVE_MODE and state.get("approved_at") and moment(state["approved_at"]) >= midnight
+    ])
+
+
+def approval_body(label: str, facts: dict[str, Any], *, submission: bool = False) -> str:
     """Return the approval body that marks an automated approval as such."""
+    if submission:
+        passed = ", ".join(name for name, _rule in SUBMISSION_RULES)
+        return "\n".join([
+            f"{SUBMISSION_MARKER} — rules S1-S9 passed, build {facts['build_url']}.",
+            "",
+            f"- version: {facts['version']}",
+            f"- pull request: {label} at {facts['head_sha']}",
+            f"- reviews passed: {LEGAL_REVIEWER}, {GROUP_REVIEWER}",
+            f"- rules passed: {passed}",
+        ])
     passed = ", ".join(name for name, _rule in RULES)
     return "\n".join([
         f"{APPROVAL_MARKER} — rules G1-G11 passed, build {facts['build_url']}.",
@@ -771,10 +958,19 @@ def approval_body(label: str, facts: dict[str, Any]) -> str:
     ])
 
 
-def post_approval(client: httpx.Client, ref: PullRef, label: str, facts: dict[str, Any], actor: str) -> str | None:
+def post_approval(
+    client: httpx.Client,
+    ref: PullRef,
+    label: str,
+    facts: dict[str, Any],
+    actor: str,
+    *,
+    submission: bool = False,
+) -> str | None:
     """Approve the head and return why the approval is not visible, if it is not."""
     reviews_path = f"{pulls_path(ref)}/reviews"
-    approval = {"event": "APPROVED", "body": approval_body(label, facts), "commit_id": facts["head_sha"]}
+    body = approval_body(label, facts, submission=submission)
+    approval = {"event": "APPROVED", "body": body, "commit_id": facts["head_sha"]}
     try:
         request(client, "POST", reviews_path, approval)
     except APIError as err:
@@ -842,11 +1038,42 @@ class Run:
     approve: bool
     merge: bool
     merged_now: int = 0
+    approved_now: int = 0
 
     def merged(self, pull: dict[str, Any]) -> bool:
         """Return whether this tool already merged this head."""
         key = ledger_key(pull["repo"], pull["number"], pull["meta"]["head_sha"])
         return bool(self.ledger.get(key, {}).get("merged_at"))
+
+    def approve_head(self, pull: dict[str, Any], decision: Decision) -> Decision:
+        """Approve and record one approve-only decision, never merging it."""
+        state = self.state_of(pull, decision)
+        moved = moved_head(self.ledger, pull["repo"], pull["number"], decision.facts["head_sha"])
+        if moved is not None:
+            return self.fail(state, moved)
+        if state.get("approved_at"):
+            return Decision(action=APPROVED, reasons=(), facts=decision.facts)
+        budget = Context(
+            now=self.now,
+            approvals_today=approvals_today(self.ledger, self.now),
+            approvals_this_run=self.approved_now,
+        )
+        problem = approval_cap_reason(budget, self.policy)
+        if problem is None:
+            problem = post_approval(
+                self.client,
+                PullRef(pull["repo"], pull["number"]),
+                pull_label(pull),
+                decision.facts,
+                self.policy.actor,
+                submission=True,
+            )
+        if problem:
+            return self.fail(state, problem)
+        state["approved_at"] = self.now.isoformat()
+        self.record(state)
+        self.approved_now += 1
+        return Decision(action=APPROVED, reasons=(), facts=decision.facts)
 
     def apply(self, pull: dict[str, Any], decision: Decision) -> Decision:
         """Approve, merge and record one merge decision."""
@@ -883,6 +1110,7 @@ class Run:
             "pull": pull["number"],
             "head_sha": decision.facts["head_sha"],
             "package": pull["meta"]["repo_name"],
+            "mode": APPROVE_MODE if is_submission(pull, self.policy) else MERGE,
             "actor": self.policy.actor,
             "action": decision.action,
             "reasons": list(decision.reasons),
@@ -946,7 +1174,7 @@ def witness_due(
 
 def digest_detail(row: Row) -> str:
     """Return the detail part of one digest line."""
-    if row.action == MERGE and row.facts.get("version"):
+    if row.action in {MERGE, APPROVED} and row.facts.get("version"):
         return f" {row.facts['version']} — build {row.facts['build_url']}"
     return f" — {', '.join(row.reasons)}" if row.reasons else ""
 
@@ -974,11 +1202,12 @@ def pending_pulls(
 ) -> list[dict[str, Any]]:
     """Return the snapshots of heads this tool approved but never merged, fresh from the API."""
     seen = {(pull["repo"], pull["number"]) for pull in pulled}
-    return [
+    pending = [
         snapshot_pull(client, PullRef(repo=repo, number=number))
         for (repo, number, _head), state in ledger.items()
         if state.get("approved_at") and not state.get("merged_at") and (repo, number) not in seen
     ]
+    return [pull for pull in pending if not pull["meta"]["merged"]]
 
 
 def report_token(client: httpx.Client, rows: Sequence[Row]) -> None:
@@ -986,7 +1215,7 @@ def report_token(client: httpx.Client, rows: Sequence[Row]) -> None:
     _, me = request(client, "GET", "/api/v1/user")
     typer.echo(f"acting as {me['login']} on {client.base_url}")
     refused = 0
-    for repo in sorted({parse_label(row.pull).repo for row in rows if row.action == MERGE}):
+    for repo in sorted({parse_label(row.pull).repo for row in rows if row.action in {MERGE, APPROVED}}):
         _, data = request(client, "GET", f"/api/v1/repos/{repo}")
         permissions = data.get("permissions") or {}
         typer.echo(
@@ -1118,12 +1347,16 @@ def load_pulls(path: Path) -> list[dict[str, Any]]:
 
 def fetch_pulls(
     client: httpx.Client,
-    orgs: Sequence[str],
+    policy: Policy,
     only: Sequence[str],
     record_dir: Path | None,
 ) -> list[dict[str, Any]]:
     """Snapshot the review queue, or the named pull requests, and record them when asked."""
-    refs = [parse_label(label) for label in only] or refs_from_search(client, orgs)
+    refs = [parse_label(label) for label in only]
+    if not refs:
+        refs = refs_from_repos(client, policy)
+        if policy.merge_orgs:
+            refs = list(dict.fromkeys([*refs_from_search(client, policy.merge_orgs), *refs]))
     pulls = [snapshot_pull(client, ref) for ref in refs]
     if record_dir is not None:
         for pull in pulls:
@@ -1143,6 +1376,36 @@ def report(rows: Sequence[Row], orgs: Sequence[str], *, as_json: bool) -> None:
         return
     for row in rows:
         typer.echo(f"{row.action} {row.pull}" + (f": {', '.join(row.reasons)}" if row.reasons else ""))
+
+
+def validate_run(
+    *,
+    dry_run: bool,
+    approve: bool,
+    merge: bool,
+    check_token: bool,
+    input_path: Path | None,
+    orgs: Sequence[str],
+    only: Sequence[str],
+    approve_repos: Sequence[str],
+) -> None:
+    """Fail on option combinations that cannot mean anything, before a token is read."""
+    if dry_run and (approve or merge):
+        typer.echo("error: --dry-run cannot be combined with --approve or --merge", err=True)
+        raise typer.Exit(code=2)
+    if not (dry_run or approve or merge or check_token):
+        typer.echo("error: pass --dry-run, --approve, --merge or --check-token", err=True)
+        raise typer.Exit(code=2)
+    if input_path is not None and (orgs or only):
+        typer.echo("error: --input replays what was recorded; --orgs and --only filter the live queue", err=True)
+        raise typer.Exit(code=2)
+    if input_path is not None and (approve or merge):
+        typer.echo("error: --input replays without a client, so it cannot approve or merge", err=True)
+        raise typer.Exit(code=2)
+    if approve_repos and merge:
+        typer.echo("error: --approve-repos approves only, so it cannot be combined with --merge", err=True)
+        raise typer.Exit(code=2)
+    validate_only(only)
 
 
 @app.command()
@@ -1167,6 +1430,20 @@ def main(
     max_diff_lines: int = typer.Option(DEFAULT_MAX_DIFF_LINES, "--max-diff-lines", help="Largest diff G9 accepts."),
     limit: int = typer.Option(DEFAULT_MAX_MERGES_PER_RUN, "--limit", help="Merge cap per run."),
     max_merges_per_day: int = typer.Option(DEFAULT_MAX_MERGES_PER_DAY, "--max-merges-per-day", help="Daily merge cap."),
+    approve_repos: list[str] = typer.Option(
+        [],
+        "--approve-repos",
+        help=f"Repos whose submissions this tool approves, never merges (e.g. {', '.join(SUBMISSION_REPOS)}).",
+    ),
+    approve_branches: list[str] = typer.Option(
+        [],
+        "--approve-branches",
+        help=f"Base branches of those submissions (default: {', '.join(SUBMISSION_BRANCHES)}).",
+    ),
+    max_approvals: int = typer.Option(DEFAULT_MAX_APPROVALS, "--max-approvals", help="Approval cap per run."),
+    max_approvals_per_day: int = typer.Option(
+        DEFAULT_MAX_APPROVALS_PER_DAY, "--max-approvals-per-day", help="Daily approval cap."
+    ),
     settle_minutes: int = typer.Option(DEFAULT_SETTLE_MINUTES, "--settle-minutes", help="Minutes a PR must be idle."),
     approve: bool = typer.Option(False, "--approve", help="Post the approval, change nothing else."),
     merge: bool = typer.Option(False, "--merge", help="Approve and then merge."),
@@ -1178,20 +1455,17 @@ def main(
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
 ) -> None:
     """Report, approve and merge the trivial package-update pull requests of the queue."""
-    if dry_run and (approve or merge):
-        typer.echo("error: --dry-run cannot be combined with --approve or --merge", err=True)
-        raise typer.Exit(code=2)
-    if not (dry_run or approve or merge or check_token):
-        typer.echo("error: pass --dry-run, --approve, --merge or --check-token", err=True)
-        raise typer.Exit(code=2)
-    if input_path is not None and (orgs or only):
-        typer.echo("error: --input replays what was recorded; --orgs and --only filter the live queue", err=True)
-        raise typer.Exit(code=2)
-    if input_path is not None and (approve or merge):
-        typer.echo("error: --input replays without a client, so it cannot approve or merge", err=True)
-        raise typer.Exit(code=2)
-    validate_only(only)
-    orgs_used = orgs or list(DEFAULT_ORGS)
+    validate_run(
+        dry_run=dry_run,
+        approve=approve,
+        merge=merge,
+        check_token=check_token,
+        input_path=input_path,
+        orgs=orgs,
+        only=only,
+        approve_repos=approve_repos,
+    )
+    orgs_used = orgs or ([] if approve_repos else list(DEFAULT_ORGS))
     policy = Policy(
         actor=actor,
         merge_orgs=frozenset(merge_orgs or orgs_used),
@@ -1199,6 +1473,10 @@ def main(
         max_diff_lines=max_diff_lines,
         max_merges=limit,
         max_merges_per_day=max_merges_per_day,
+        approve_repos=frozenset(approve_repos),
+        approve_branches=frozenset(approve_branches or SUBMISSION_BRANCHES),
+        max_approvals=max_approvals,
+        max_approvals_per_day=max_approvals_per_day,
         settle_minutes=settle_minutes,
     )
     now = datetime.now(tz=UTC)
@@ -1224,8 +1502,8 @@ def main(
             if approve or merge
             else None
         )
-        context = Context(now=now, merges_today=merges_today(ledger, now))
-        pulls = fetch_pulls(client, orgs_used, only, record_dir)
+        context = Context(now=now, merges_today=merges_today(ledger, now), approvals_today=approvals_today(ledger, now))
+        pulls = fetch_pulls(client, policy, only, record_dir)
         pulls.extend(pending_pulls(client, ledger, pulls))
         rows = rows_from_pulls(pulls, policy, context, run)
         if check_token:

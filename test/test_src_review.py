@@ -91,8 +91,8 @@ def gitea_pull(**overrides: Any) -> dict:
     return payload
 
 
-def register_pull(fake_httpx, *, number: int = 1, meta: dict | None = None) -> None:
-    path = f"/api/v1/repos/{REPO}"
+def register_pull(fake_httpx, *, number: int = 1, meta: dict | None = None, repo: str = REPO) -> None:
+    path = f"/api/v1/repos/{repo}"
     commits = [
         {
             "sha": "8da7656",
@@ -1422,3 +1422,365 @@ def test_apply_keeps_the_api_error_when_the_re_read_shows_no_merge(sut, good, fa
         outcome = make_run(sut, client, tmp_path).apply(good, merge_decision(sut, good))
 
     assert outcome.reasons[0].startswith(f"apply: POST {MERGE} -> 405:")
+
+
+SUBMISSION_REPO = "pool/openqa"
+SUBMISSION_HEAD = "552bf8c2b2b1c0e4aeb3f9a4d4c1f2e3a4b5c6d7e8f90123456789abcdef0123"
+SUB_BUILD = "https://build.opensuse.org/project/show/openSUSE:Backports:SLE-16.1:PullRequest:3891"
+SUB_NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+SUBMISSION_REVIEWS = f"/api/v1/repos/{SUBMISSION_REPO}/pulls/70/reviews"
+
+
+def submission_pull() -> dict:
+    """Return a recorded pool submission that passes every S rule."""
+    diff = (
+        "diff --git a/openQA.changes b/openQA.changes\n"
+        "--- a/openQA.changes\n"
+        "+++ b/openQA.changes\n"
+        "@@ -1,3 +1,6 @@\n"
+        " -------------------------------------------------------------------\n"
+        "+- Update to version 5.1796923440.c51cf5a6:\n"
+        "diff --git a/openQA.obsinfo b/openQA.obsinfo\n"
+        "--- a/openQA.obsinfo\n"
+        "+++ b/openQA.obsinfo\n"
+        "@@ -1,3 +1,3 @@\n"
+        "+version: 5.1796923440.c51cf5a6\n"
+        "+mtime: 1796923440"
+    )
+    return {
+        "repo": SUBMISSION_REPO,
+        "number": 70,
+        "meta": {
+            "title": "Update to 5.1796923440.c51cf5a6",
+            "body": "Automatic submission via https://github.com/os-autoinst/os-autoinst-scripts/blob/master/os-autoinst-obs-auto-submit\n",
+            "author": "os-autoinst-obs-workflow",
+            "state": "open",
+            "draft": False,
+            "mergeable": True,
+            "merged": False,
+            "merged_at": None,
+            "created_at": "2026-12-10T21:32:08+01:00",
+            "updated_at": "2026-12-14T11:13:10+01:00",
+            "additions": 15866,
+            "deletions": 595,
+            "changed_files": 228,
+            "repo_name": "openQA",
+            "default_branch": "master",
+            "base_ref": "leap-16.1",
+            "head_sha": SUBMISSION_HEAD,
+            "head_ref": "leap-16.1",
+            "head_repo": SUBMISSION_REPO,
+        },
+        "commits": [
+            {
+                "sha": SUBMISSION_HEAD,
+                "created": "2026-12-10T20:24:17Z",
+                "message": "update\n",
+                "author_name": "Oliver Kurz",
+                "author_email": "okurz@suse.com",
+            }
+        ],
+        "comments": [
+            {
+                "author": "autogits_obs_staging_bot",
+                "body": f"Build successful, for more information go in {SUB_BUILD}.",
+                "created_at": "2026-12-14T11:13:10+01:00",
+            },
+            {"author": "oertel", "body": "merge ok", "created_at": "2026-12-14T18:33:16+01:00"},
+        ],
+        "reviews": [
+            {
+                "author": "legaldb",
+                "state": "APPROVED",
+                "commit_id": SUBMISSION_HEAD,
+                "dismissed": False,
+                "submitted_at": "2026-12-10T21:52:16+01:00",
+            },
+            {
+                "author": "opensuse-review",
+                "state": "APPROVED",
+                "commit_id": SUBMISSION_HEAD,
+                "dismissed": False,
+                "submitted_at": "2026-12-14T18:33:16+01:00",
+            },
+        ],
+        "files": [],
+        "diff": diff,
+    }
+
+
+SUBMISSION_CASES: list[dict[str, Any]] = [
+    {"id": "a green submission is approved"},
+    {
+        "id": "S1 refuses an author that is not the submission bot",
+        "mutate": lambda pull: pull["meta"].update(author="tinita"),
+        "expected": "S1 submitter: tinita is not the submission bot",
+    },
+    {
+        "id": "S1 refuses a body without the auto submit link",
+        "mutate": lambda pull: pull["meta"].update(body="please review"),
+        "expected": "S1 submitter: the body does not link os-autoinst-obs-auto-submit",
+    },
+    {
+        "id": "S2 refuses another base branch",
+        "mutate": lambda pull: pull["meta"].update(base_ref="main"),
+        "expected": "S2 state: base is main, not one of ['leap-16.0', 'leap-16.1']",
+    },
+    {
+        "id": "S2 refuses a standing CHANGES_REQUESTED",
+        "mutate": lambda pull: pull["reviews"].append({
+            "author": "mstrigl",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": SUBMISSION_HEAD,
+            "dismissed": False,
+            "submitted_at": "2026-12-15T10:00:00+01:00",
+        }),
+        "expected": "S2 state: a CHANGES_REQUESTED stands",
+    },
+    {
+        "id": "S2 refuses an already merged submission",
+        "mutate": lambda pull: pull["meta"].update(merged=True),
+        "expected": "S2 state: already merged",
+    },
+    {
+        "id": "S2 refuses a draft submission",
+        "mutate": lambda pull: pull["meta"].update(draft=True),
+        "expected": "S2 state: draft",
+    },
+    {
+        "id": "S4 refuses a changes file without an update entry",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace("+- Update to version 5.1796923440.c51cf5a6:", "+- fix a bug")
+        ),
+        "expected": "S4 version: the changes file has no 'Update to version' entry",
+    },
+    {
+        "id": "S3 refuses a missing build comment",
+        "mutate": lambda pull: pull.update(comments=[]),
+        "expected": "S3 build: no build comment",
+    },
+    {
+        "id": "S3 refuses a failed build",
+        "mutate": lambda pull: pull["comments"][0].update(body=f"Build failed, see {SUB_BUILD}."),
+        "expected": "S3 build: the newest build comment reports a failure",
+    },
+    {
+        "id": "S4 refuses a version the obsinfo does not carry",
+        "mutate": lambda pull: pull.update(
+            diff=pull["diff"].replace("+version: 5.1796923440.c51cf5a6", "+version: 9.9")
+        ),
+        "expected": "S4 version: the obsinfo version 9.9 is not the newest changes version 5.1796923440.c51cf5a6",
+    },
+    {
+        "id": "S4 escalates a diff without the changes file",
+        "mutate": lambda pull: pull.update(diff=""),
+        "expected": "S4 version: no diff section for openQA.changes",
+    },
+    {
+        "id": "S5 refuses without the legal approval",
+        "mutate": lambda pull: pull.update(reviews=pull["reviews"][1:]),
+        "expected": "S5 legal: legaldb has not approved the head",
+    },
+    {
+        "id": "S6 refuses a group review that is still requested",
+        "mutate": lambda pull: pull["reviews"][1].update(state="REQUEST_REVIEW"),
+        "expected": "S6 group review: opensuse-review has not approved the head",
+    },
+    {
+        "id": "S7 escalates a human question newer than the head",
+        "mutate": lambda pull: pull["comments"].append({
+            "author": "mstrigl",
+            "body": "os-autoinst src without version string\n",
+            "created_at": "2026-12-15T10:00:00+01:00",
+        }),
+        "expected": "S7 questions: mstrigl asked: os-autoinst src without version string",
+    },
+    {
+        "id": "S8 refuses beyond the approval cap",
+        "policy": {"max_approvals": 0},
+        "expected": "S8 caps: --max-approvals of 0 per run reached",
+    },
+    {
+        "id": "S9 refuses a submission that just moved",
+        "mutate": lambda pull: pull["meta"].update(updated_at="2026-12-16T11:55:00+00:00"),
+        "expected": "S9 settle: idle for only 5 of 15 minutes",
+    },
+]
+
+
+@pytest.mark.parametrize("case", SUBMISSION_CASES, ids=[case["id"] for case in SUBMISSION_CASES])
+def test_submission_rule_table(sut, case):
+    pull = submission_pull()
+    if "mutate" in case:
+        case["mutate"](pull)
+    policy = sut.Policy(approve_repos=frozenset({SUBMISSION_REPO}), **case.get("policy", {}))
+
+    decision = sut.decide(pull, policy, sut.Context(now=SUB_NOW))
+
+    if "expected" in case:
+        assert (decision.action, decision.reasons) == ("escalate", (case["expected"],))
+    else:
+        assert (decision.action, decision.reasons) == ("approved", ())
+        assert decision.facts["version"] == "5.1796923440.c51cf5a6"
+
+
+def test_submission_approval_body_names_the_marker_and_the_reviews(sut):
+    facts = {
+        "head_sha": SUBMISSION_HEAD,
+        "build_url": SUB_BUILD,
+        "version": "5.1796923440.c51cf5a6",
+        "cpan_version": "",
+    }
+
+    body = sut.approval_body(f"{SUBMISSION_REPO}!70", facts, submission=True)
+
+    assert (
+        body.splitlines()[0] == f"Automated submission approval by src-review — rules S1-S9 passed, build {SUB_BUILD}."
+    )
+    assert "- reviews passed: legaldb, opensuse-review" in body
+    assert f"- pull request: {SUBMISSION_REPO}!70 at {SUBMISSION_HEAD}" in body
+
+
+def submission_run(sut, client, tmp_path, **policy: Any) -> Any:
+    return sut.Run(
+        client=client,
+        policy=sut.Policy(approve_repos=frozenset({SUBMISSION_REPO}), **policy),
+        ledger_path=tmp_path / "decisions.jsonl",
+        ledger={},
+        now=SUB_NOW,
+        approve=True,
+        merge=False,
+    )
+
+
+def test_approve_head_posts_the_approval_and_never_merges(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    fake_httpx.on(SUBMISSION_REVIEWS, json_body={"id": 7}, status_code=200, method="POST")
+    fake_httpx.on(
+        SUBMISSION_REVIEWS,
+        json_body=[{"user": {"login": "okurz"}, "state": "APPROVED", "commit_id": SUBMISSION_HEAD}],
+        method="GET",
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        decision = sut.decide(pull, run.policy, sut.Context(now=SUB_NOW))
+        outcome = run.approve_head(pull, decision)
+
+    assert (outcome.action, outcome.reasons) == ("approved", ())
+    assert fake_httpx.paths() == [SUBMISSION_REVIEWS, SUBMISSION_REVIEWS]
+    state = last_state(tmp_path / "decisions.jsonl")
+    assert state["mode"] == "approve"
+    assert state["approved_at"] == SUB_NOW.isoformat()
+    assert "merged_at" not in state
+    assert fake_httpx.bodies("POST")[0]["body"].startswith("Automated submission approval by src-review")
+
+
+def test_approve_head_stops_at_the_daily_cap(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    earlier = {
+        (SUBMISSION_REPO, 71, "other"): {
+            "repo": SUBMISSION_REPO,
+            "pull": 71,
+            "head_sha": "other",
+            "mode": "approve",
+            "approved_at": SUB_NOW.isoformat(),
+        }
+    }
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path, max_approvals_per_day=1)
+        run.ledger = earlier
+        decision = sut.decide(pull, run.policy, sut.Context(now=SUB_NOW))
+        outcome = run.approve_head(pull, decision)
+
+    assert outcome.reasons == ("apply: 1 approvals per day reached",)
+    assert fake_httpx.paths() == []
+
+
+def test_approvals_today_counts_only_approve_mode(sut):
+    ledger = {
+        (SUBMISSION_REPO, 70, "a"): {"mode": "approve", "approved_at": SUB_NOW.isoformat()},
+        (REPO, 1, "b"): {"mode": "merge", "approved_at": SUB_NOW.isoformat()},
+    }
+
+    assert sut.approvals_today(ledger, SUB_NOW) == 1
+
+
+def test_validate_run_refuses_approve_repos_with_merge(sut):
+    result = CliRunner().invoke(sut.app, ["--approve-repos", SUBMISSION_REPO, "--merge"])
+
+    assert result.exit_code == 2
+    assert "error: --approve-repos approves only" in result.output
+
+
+def test_cli_snapshots_the_approve_repos_queue(sut, fake_httpx, mocker):
+    mocker.patch.object(sut, "load_token", return_value="tok")
+    fake_httpx.on(
+        f"/api/v1/repos/{SUBMISSION_REPO}/pulls",
+        json_body=[{"number": 70, "base": {"ref": "leap-16.1"}}, {"number": 71, "base": {"ref": "main"}}],
+    )
+    register_pull(fake_httpx, number=70, repo=SUBMISSION_REPO)
+
+    result = CliRunner().invoke(sut.app, ["--dry-run", "--approve-repos", SUBMISSION_REPO])
+
+    assert result.exit_code == 0
+    assert result.output == f"escalate {SUBMISSION_REPO}!70: S1 submitter: cpanmirror is not the submission bot\n"
+    assert "/api/v1/repos/issues/search" not in fake_httpx.paths()
+
+
+def test_rows_from_pulls_approves_a_submission(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    fake_httpx.on(SUBMISSION_REVIEWS, json_body={"id": 7}, status_code=200, method="POST")
+    fake_httpx.on(
+        SUBMISSION_REVIEWS,
+        json_body=[{"user": {"login": "okurz"}, "state": "APPROVED", "commit_id": SUBMISSION_HEAD}],
+        method="GET",
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        rows = sut.rows_from_pulls([pull], run.policy, sut.Context(now=SUB_NOW), run)
+
+    assert [(row.pull, row.action) for row in rows] == [(f"{SUBMISSION_REPO}!70", "approved")]
+
+
+def test_approve_head_does_not_approve_one_head_twice(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    fake_httpx.on(SUBMISSION_REVIEWS, json_body={"id": 7}, status_code=200, method="POST")
+    fake_httpx.on(
+        SUBMISSION_REVIEWS,
+        json_body=[{"user": {"login": "okurz"}, "state": "APPROVED", "commit_id": SUBMISSION_HEAD}],
+        method="GET",
+    )
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        decision = sut.decide(pull, run.policy, sut.Context(now=SUB_NOW))
+        first = run.approve_head(pull, decision)
+        second = run.approve_head(pull, decision)
+
+    assert (first.action, second.action) == ("approved", "approved")
+    assert fake_httpx.paths() == [SUBMISSION_REVIEWS, SUBMISSION_REVIEWS]
+
+
+def test_approve_head_refuses_a_head_that_moved_after_my_approval(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    earlier = {
+        (SUBMISSION_REPO, 70, "earlier"): {
+            "repo": SUBMISSION_REPO,
+            "pull": 70,
+            "head_sha": "earlier",
+            "mode": "approve",
+            "approved_at": SUB_NOW.isoformat(),
+        }
+    }
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        run.ledger = earlier
+        decision = sut.decide(pull, run.policy, sut.Context(now=SUB_NOW))
+        outcome = run.approve_head(pull, decision)
+
+    assert outcome.reasons == ("apply: the head moved after my approval of earlier",)
+    assert fake_httpx.paths() == []
