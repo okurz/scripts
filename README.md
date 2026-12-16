@@ -7,8 +7,9 @@ This repository contains CLI tools, workflow helpers, and maintenance scripts.
 Key areas include:
 
 - **Git and code review automation**: Tools for GitHub/GitLab PR triage, automated bot
-  reviews, cleanup, branch rebasing, and signing (`review-bot-batch`, `gh-pr-triage`,
-  `gh-as-bot`, `glab-as-bot`, `gitea-review-cleanup`, `git-sign-and-push`). `gh-as-bot` and
+  reviews, cleanup, branch rebasing, and signing (`gh-pr-triage`, `gh-as-bot`,
+  `glab-as-bot`, `gitea-review-cleanup`, `git-sign-and-push`; `review-bot-batch` lives in
+  the `review-assistant` checkout and is linked here for the PATH). `gh-as-bot` and
   `glab-as-bot` refuse forge writes unless `REVIEW_BOT_POST=1` is set; `review-bot-batch`
   sets it for live runs and leaves it unset for `--dry-run`.
 - **openQA and Open Build Service (OBS)**: Diagnostics and synchronization tools for OBS
