@@ -1,0 +1,323 @@
+#!/bin/bash -e
+# Audit wrapper for osc: name the local caller of every invocation in one log line.
+set -euo pipefail
+
+REAL_OSC="${REAL_OSC:-/usr/bin/osc}"
+HOME_DIR="${HOME:-/tmp}"
+AUDIT_LOG_FILE="${OSC_AUDIT_LOG:-${XDG_STATE_HOME:-$HOME_DIR/.local/state}/osc-audit.log}"
+ROTATE_BYTES=8388608
+MUTATE_VERBS=(rdelete delete undelete commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd prj)
+
+resolve_real_osc() {
+    local self real
+    if [[ ! -x "$REAL_OSC" ]]; then
+        echo "osc wrapper: real osc binary not executable: $REAL_OSC" >&2
+        return 127
+    fi
+    self="$(readlink -f -- "${BASH_SOURCE[0]}")"
+    real="$(readlink -f -- "$REAL_OSC")"
+    if [[ "$self" == "$real" ]]; then
+        echo "osc wrapper: REAL_OSC resolves to the wrapper itself: $REAL_OSC" >&2
+        return 127
+    fi
+}
+
+mask_userinfo() {
+    local value="$1"
+    if [[ "$value" != *'://'* ]]; then
+        printf '%s' "$value"
+        return 0
+    fi
+    printf '%s' "$value" | sed -E 's#//([^@/:]*):[^@]*@#//\1:<redacted>@#g'
+}
+
+redact_setopt() {
+    local value="$1" key
+    key="${value%%=*}"
+    if [[ "${key,,}" == pass || "${key,,}" == passx || "${key,,}" == *token* ]]; then
+        printf '%s=<redacted>' "$key"
+        return 0
+    fi
+    mask_userinfo "$value"
+}
+
+redact_words() {
+    local -a args=("$@") out=()
+    local i token
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        token="${args[i]}"
+        case "$token" in
+        --setopt)
+            out+=("$token")
+            if ((i + 1 < ${#args[@]})); then
+                i=$((i + 1))
+                out+=("$(redact_setopt "${args[i]}")")
+            fi
+            ;;
+        --setopt=*)
+            out+=("--setopt=$(redact_setopt "${token#--setopt=}")")
+            ;;
+        *'://'*)
+            out+=("$(mask_userinfo "$token")")
+            ;;
+        *)
+            out+=("$token")
+            ;;
+        esac
+    done
+    if ((${#out[@]})); then
+        printf '%s' "${out[*]}"
+    fi
+}
+
+redact_cmdline() {
+    local -a words=()
+    local text="$1"
+    if [[ -z "$text" || "$text" == '-' ]]; then
+        printf '%s' '-'
+        return 0
+    fi
+    read -ra words <<<"${text//$'\n'/ }"
+    redact_words "${words[@]}"
+}
+
+subcommand() {
+    local -a args=("$@")
+    local i token sub=''
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        token="${args[i]}"
+        case "$token" in
+        --apiurl=*|--config=*|--setopt=*) ;;
+        -A|--apiurl|--config|--setopt) i=$((i + 1)) ;;
+        -*) ;;
+        *)
+            sub="$token"
+            break
+            ;;
+        esac
+    done
+    printf '%s' "$sub"
+}
+
+global_option_value() {
+    local want="$1"
+    shift
+    local -a args=("$@")
+    local i token name value
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        token="${args[i]}"
+        name=''
+        value=''
+        case "$token" in
+        --apiurl=*) name=apiurl; value="${token#--apiurl=}" ;;
+        --config=*) name=config; value="${token#--config=}" ;;
+        --setopt=*) name=setopt; value="${token#--setopt=}" ;;
+        -A?*) name=apiurl; value="${token:2}" ;;
+        -A|--apiurl|--config|--setopt)
+            case "$token" in
+            -A|--apiurl) name=apiurl ;;
+            --config) name=config ;;
+            --setopt) name=setopt ;;
+            esac
+            if ((i + 1 < ${#args[@]})); then
+                value="${args[i + 1]}"
+                i=$((i + 1))
+            fi
+            ;;
+        -*) continue ;;
+        *) return 0 ;;
+        esac
+        if [[ "$name" == "$want" ]]; then
+            printf '%s' "$value"
+            return 0
+        fi
+    done
+}
+
+api_method() {
+    local -a args=("$@")
+    local i token
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        token="${args[i]}"
+        case "$token" in
+        -X|-m|--method)
+            if ((i + 1 < ${#args[@]})); then
+                printf '%s' "${args[i + 1]}"
+            fi
+            return 0
+            ;;
+        -X?*|-m?*) printf '%s' "${token:2}"; return 0 ;;
+        --method=*) printf '%s' "${token#--method=}"; return 0 ;;
+        esac
+    done
+}
+
+invocation_kind() {
+    local sub verb method
+    sub="$(subcommand "$@")"
+    if [[ "$sub" == api ]]; then
+        method="$(api_method "$@")"
+        case "${method^^}" in
+        PUT|DELETE|POST)
+            printf 'MUTATE'
+            return 0
+            ;;
+        esac
+        printf 'read'
+        return 0
+    fi
+    for verb in "${MUTATE_VERBS[@]}"; do
+        if [[ "$sub" == "$verb" ]]; then
+            printf 'MUTATE'
+            return 0
+        fi
+    done
+    printf 'read'
+}
+
+config_path() {
+    local explicit xdg
+    explicit="$(global_option_value config "$@")"
+    if [[ -n "$explicit" ]]; then
+        printf '%s' "$explicit"
+        return 0
+    fi
+    if [[ -n "${OSC_CONFIG:-}" ]]; then
+        printf '%s' "$OSC_CONFIG"
+        return 0
+    fi
+    xdg="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
+    if [[ -e "$xdg/osc/oscrc" ]]; then
+        printf '%s' "$xdg/osc/oscrc"
+        return 0
+    fi
+    if [[ -e "$HOME_DIR/.oscrc" ]]; then
+        printf '%s' "$HOME_DIR/.oscrc"
+        return 0
+    fi
+    printf '%s' "$xdg/osc/oscrc"
+}
+
+general_apiurl() {
+    local conffile="$1"
+    if [[ ! -r "$conffile" ]]; then
+        return 0
+    fi
+    awk '
+        /^[[:space:]]*\[/ {
+            section = $0
+            sub(/^[[:space:]]*\[/, "", section)
+            sub(/\].*$/, "", section)
+            next
+        }
+        section == "general" && /^[[:space:]]*apiurl[[:space:]]*=/ {
+            value = $0
+            sub(/^[^=]*=[[:space:]]*/, "", value)
+            sub(/[[:space:]]+#.*$/, "", value)
+            sub(/[[:space:]]+$/, "", value)
+            print value
+            exit
+        }
+    ' "$conffile"
+}
+
+api_url() {
+    local explicit general
+    explicit="$(global_option_value apiurl "$@")"
+    if [[ -n "$explicit" ]]; then
+        printf '%s' "$explicit"
+        return 0
+    fi
+    if [[ -n "${OSC_APIURL:-}" ]]; then
+        printf '%s' "$OSC_APIURL"
+        return 0
+    fi
+    general="$(general_apiurl "$(config_path "$@")")"
+    if [[ -n "$general" ]]; then
+        printf '%s' "$general"
+        return 0
+    fi
+    printf '%s' 'https://api.opensuse.org'
+}
+
+process_cmdline() {
+    local pid="${1:-}"
+    local -a parts=()
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || [[ ! -r "/proc/$pid/cmdline" ]]; then
+        printf '%s' '-'
+        return 0
+    fi
+    mapfile -t -d '' parts <"/proc/$pid/cmdline" 2>/dev/null || true
+    if ((${#parts[@]} == 0)); then
+        printf '%s' '-'
+        return 0
+    fi
+    local IFS=' '
+    printf '%s' "${parts[*]}"
+}
+
+parent_pid_of() {
+    local pid="${1:-}" stat_line rest
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || [[ ! -r "/proc/$pid/stat" ]]; then
+        printf '%s' ''
+        return 0
+    fi
+    read -r stat_line <"/proc/$pid/stat" 2>/dev/null || true
+    if [[ -z "$stat_line" ]]; then
+        printf '%s' ''
+        return 0
+    fi
+    rest="${stat_line##*) }"
+    rest="${rest#* }"
+    printf '%s' "${rest%% *}"
+}
+
+write_audit_line() {
+    local line="$1" dir size
+    dir="$(dirname -- "$AUDIT_LOG_FILE")"
+    if [[ ! -d "$dir" ]]; then
+        (umask 077 && mkdir -p -- "$dir") 2>/dev/null || true
+        chmod -f 700 -- "$dir" 2>/dev/null || true
+    fi
+    if [[ ! -d "$dir" ]]; then
+        return 0
+    fi
+    size="$(stat -c %s -- "$AUDIT_LOG_FILE" 2>/dev/null || printf '0')"
+    if [[ "$size" =~ ^[0-9]+$ ]] && ((size >= ROTATE_BYTES)); then
+        mv -f -- "$AUDIT_LOG_FILE" "${AUDIT_LOG_FILE}.1" 2>/dev/null || true
+    fi
+    (umask 077 && printf '%s\n' "$line" >>"$AUDIT_LOG_FILE") 2>/dev/null || true
+    chmod -f 600 -- "$AUDIT_LOG_FILE" 2>/dev/null || true
+}
+
+audit_invocation() {
+    local argv kind stdin_tty tty cwd parent grandparent line
+    argv="$(redact_words "$@")"
+    kind="$(invocation_kind "$@")"
+    stdin_tty=no
+    if [[ -t 0 ]]; then
+        stdin_tty=yes
+    fi
+    tty="$(ps -o tty= -p $$ 2>/dev/null | tr -d '[:space:]')"
+    if [[ -z "$tty" || "$tty" == '?' ]]; then
+        tty='-'
+    fi
+    cwd="$PWD"
+    parent="$(redact_cmdline "$(process_cmdline "$PPID")")"
+    grandparent="$(redact_cmdline "$(process_cmdline "$(parent_pid_of "$PPID")")")"
+    line="$(printf '%s uid=%s pid=%s ppid=%s tty=%s stdin_tty=%s kind=%s cwd=%s apiurl=%s config=%s argv="%s" parent="%s" grandparent="%s"' \
+        "$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' -1)" "${UID:-0}" "$$" "$PPID" "$tty" "$stdin_tty" "$kind" \
+        "$cwd" "$(mask_userinfo "$(api_url "$@")")" "$(config_path "$@")" \
+        "$0${argv:+ $argv}" "$parent" "$grandparent")"
+    line="${line//$'\n'/\\n}"
+    line="${line//$'\r'/\\r}"
+    write_audit_line "$line"
+}
+
+main() {
+    resolve_real_osc
+    audit_invocation "$@" || true
+    exec "$REAL_OSC" "$@"
+}
+
+caller 0 >/dev/null || main "$@"

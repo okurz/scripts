@@ -14,7 +14,7 @@ Key areas include:
   sets it for live runs and leaves it unset for `--dry-run`.
 - **openQA and Open Build Service (OBS)**: Diagnostics and synchronization tools for OBS
   staging projects, dependency synchronization, and openQA investigations (`obs-pr-repair`,
-  `osc-sync-leap`, `osc-sync-deps`, `osc-get-pr-status`, `suse-qa-sle-etherpad-status`).
+  `osc`, `osc-sync-leap`, `osc-sync-deps`, `osc-get-pr-status`, `suse-qa-sle-etherpad-status`).
 - **System administration and utilities**: Network helpers, backup utilities, desktop
   adjustments, and hardware monitoring scripts.
 
@@ -78,6 +78,36 @@ out in a worktree is deleted together with that worktree, and only when the work
 neither uncommitted changes nor stashes. Disable it per repository with
 `git config prune.worktrees false` or per run with `--keep-worktree`; preview with
 `--dry-run`.
+
+### osc
+
+osc provenance for every invocation: this wrapper in front of `/usr/bin/osc` names the
+local caller, appends one line per run and then `exec`s the real binary, so arguments,
+stdin, stdout, tty, signals, exit code and environment are unchanged.
+
+Log: `${OSC_AUDIT_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/osc-audit.log}`. The log
+directory is created 0700, the file is kept 0600, and one 8 MiB generation rotates to
+`<log>.1`; the write is best-effort, so a full or read-only home never blocks a package
+operation.
+
+Fields: UTC time, `uid`, `pid`, `ppid`, `tty`, `stdin_tty`, `kind`, `cwd`, `apiurl`,
+`config`, `argv`, `parent` and `grandparent`. `kind=MUTATE` covers `rdelete delete
+undelete commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd
+prj` and `api` with `PUT`/`DELETE`/`POST`, everything else is `kind=read`. `stdin_tty`
+separates a password typed at a prompt from one passed as `--setopt pass=…`. `--setopt`
+values for `pass`, `passx` and `*token*` keys and `//user:pass@` URL userinfo are
+redacted before logging, in `argv` and in the parent command lines.
+
+```bash
+# Every mutating call from today
+grep kind=MUTATE ~/.local/state/osc-audit.log | grep "$(date -u +%F)"
+
+# Every mutating call started from one working directory
+grep kind=MUTATE ~/.local/state/osc-audit.log | grep 'cwd=/home/okurz/local/os-autoinst'
+```
+
+Bypasses: a caller that spells `/usr/bin/osc` instead of `osc`, and a sanitized `PATH`
+(systemd units, containers), never reach the wrapper.
 
 ### obs-pr-repair
 
