@@ -150,6 +150,40 @@ def test_api_with_a_mutating_method_is_mutate(harness: Harness, arguments: list[
     assert " kind=MUTATE " in line
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["api", "-T", "/etc/hostname", "/source/devel:openQA"],
+        ["api", "-f", "/etc/hostname", "/source/devel:openQA"],
+        ["api", "--file=/etc/hostname", "/source/devel:openQA"],
+        ["api", "-e", "/configuration"],
+        ["api", "--edit", "/configuration"],
+    ],
+)
+def test_api_that_uploads_or_edits_is_mutate(harness: Harness, arguments: list[str]) -> None:
+    harness.run(*arguments)
+
+    (line,) = audit_lines(harness.log)
+    assert " kind=MUTATE " in line
+
+
+@pytest.mark.parametrize(
+    "verb", ["rm", "del", "remove", "rremove", "deleterequest", "dr", "dropreq", "wipebinaries", "unpublish"]
+)
+def test_a_mutating_alias_is_logged_as_mutate(harness: Harness, verb: str) -> None:
+    harness.run(verb, "devel:openQA:testing", "osc")
+
+    (line,) = audit_lines(harness.log)
+    assert " kind=MUTATE " in line
+
+
+def test_a_local_only_verb_is_logged_as_read(harness: Harness) -> None:
+    harness.run("mv", "a.spec", "b.spec")
+
+    (line,) = audit_lines(harness.log)
+    assert " kind=read " in line
+
+
 def test_api_without_a_method_is_read(harness: Harness) -> None:
     harness.run("api", "/source/devel:openQA")
 

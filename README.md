@@ -91,9 +91,11 @@ directory is created 0700, the file is kept 0600, and one 8 MiB generation rotat
 operation.
 
 Fields: UTC time, `uid`, `pid`, `ppid`, `tty`, `stdin_tty`, `kind`, `cwd`, `apiurl`,
-`config`, `argv`, `parent` and `grandparent`. `kind=MUTATE` covers `rdelete delete
-undelete commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd
-prj` and `api` with `PUT`/`DELETE`/`POST`, everything else is `kind=read`. `stdin_tty`
+`config`, `argv`, `parent` and `grandparent`. `kind=MUTATE` covers the mutating verbs
+(`delete rdelete rm del remove undelete rremove deleterequest dr dropreq wipebinaries
+unpublish commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd
+prj`), `api` with `PUT`/`DELETE`/`POST`, and `api -T`/`-f`/`-e`; everything else is
+`kind=read`. `stdin_tty`
 separates a password typed at a prompt from one passed as `--setopt pass=…`. `--setopt`
 values for `pass`, `passx` and `*token*` keys and `//user:pass@` URL userinfo are
 redacted before logging, in `argv` and in the parent command lines.

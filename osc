@@ -6,7 +6,7 @@ REAL_OSC="${REAL_OSC:-/usr/bin/osc}"
 HOME_DIR="${HOME:-/tmp}"
 AUDIT_LOG_FILE="${OSC_AUDIT_LOG:-${XDG_STATE_HOME:-$HOME_DIR/.local/state}/osc-audit.log}"
 ROTATE_BYTES=8388608
-MUTATE_VERBS=(rdelete delete undelete commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd prj)
+MUTATE_VERBS=(delete rdelete rm del remove undelete rremove deleterequest dr dropreq wipebinaries unpublish commit ci createreq submitreq sr rq linkpac copypac branch release rebuild rbd prj)
 
 resolve_real_osc() {
     local self real
@@ -152,6 +152,16 @@ api_method() {
     done
 }
 
+api_mutating_option() {
+    local token
+    for token in "$@"; do
+        case "$token" in
+        -T|--file|-f|-e|--edit|-T?*|--file=*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
 invocation_kind() {
     local sub verb method
     sub="$(subcommand "$@")"
@@ -163,6 +173,10 @@ invocation_kind() {
             return 0
             ;;
         esac
+        if api_mutating_option "$@"; then
+            printf 'MUTATE'
+            return 0
+        fi
         printf 'read'
         return 0
     fi
