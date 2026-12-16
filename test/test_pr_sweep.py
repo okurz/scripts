@@ -233,6 +233,9 @@ def test_fetch_prs_reports_an_unparsable_answer(sut, fake_subprocess):
         (False, "", ("checks",), False, True),
         (False, "APPROVED", (), False, False),
         (True, "CHANGES_REQUESTED", (), False, False),
+        (True, "CHANGES_REQUESTED", (), True, True),
+        (True, "", (), True, True),
+        (True, "APPROVED", (), False, False),
         (False, "APPROVED", (), True, True),
     ],
 )
@@ -276,6 +279,16 @@ def test_flatten_joins_the_repeated_lists(sut):
 def test_select_prs_keeps_what_owes_an_answer(sut):
     prs = [make_pr(sut, number=1, decision="APPROVED"), make_pr(sut, number=2, failed=("checks",))]
     assert [pr.number for pr in sut.select_prs(prs, args())] == [2]
+
+
+def test_select_prs_skips_a_draft_without_feedback(sut):
+    prs = [make_pr(sut, number=1, draft=True, decision="CHANGES_REQUESTED"), make_pr(sut, number=2, failed=("checks",))]
+    assert [pr.number for pr in sut.select_prs(prs, args())] == [2]
+
+
+def test_select_prs_everything_keeps_the_drafts(sut):
+    prs = [make_pr(sut, number=1, draft=True), make_pr(sut, number=2, decision="APPROVED")]
+    assert [pr.number for pr in sut.select_prs(prs, args(all=True))] == [1, 2]
 
 
 def test_primary_checkout_is_the_first_worktree(sut, fake_subprocess):
@@ -606,6 +619,12 @@ def test_print_prs_names_failing_checks(sut, capsys):
     out = capsys.readouterr().out
     assert "checks" in out
     assert f"{2:>6}  {'-':18}" in out
+
+
+def test_print_prs_marks_a_draft(sut, capsys):
+    sut.print_prs([make_pr(sut, number=1, draft=True), make_pr(sut, number=2)])
+    lines = capsys.readouterr().out.splitlines()[1:]
+    assert [line.split()[-3] for line in lines] == ["draft", "-"]
 
 
 def test_print_outcome_shows_the_reason_without_a_log(sut, capsys, tmp_path):

@@ -2,7 +2,8 @@
 """Work the reviewer feedback of every own open pull request, one isolated session per PR.
 
 Reads the open pull requests authored by ``--author`` (default ``@me``) and keeps the ones that
-still owe an answer: ``CHANGES_REQUESTED``, or a failing required check. Each PR gets its own git
+still owe an answer: ``CHANGES_REQUESTED``, or a failing required check. A draft owes nothing
+until ``--all`` asks for every open PR, drafts included. Each PR gets its own git
 worktree so no session stashes or switches another PR's branch: an existing worktree that already
 has the branch checked out is reused, and ``<worktree-root>/<repo>-<number>`` is created from the
 local branch when there is none. Without ``--run`` this only audits; ``--prepare`` creates and
@@ -225,8 +226,8 @@ def fetch_prs(repo: str, *, limit: int, author: str) -> list[Pr]:
 
 
 def owes_an_answer(pr: Pr, *, everything: bool) -> bool:
-    """Return whether a PR still needs a session: changes requested or a failing check."""
-    return not pr.draft and (everything or pr.review_decision == "CHANGES_REQUESTED" or bool(pr.failed_checks))
+    """Return whether a PR needs a session: asked for by --all, changes requested or a failing check."""
+    return everything or (not pr.draft and (pr.review_decision == "CHANGES_REQUESTED" or bool(pr.failed_checks)))
 
 
 def primary_checkout() -> Path:
@@ -419,10 +420,11 @@ def sweep_one(pr: Pr, worktree: Worktree, args: argparse.Namespace, log_dir: Pat
 
 def print_prs(prs: list[Pr]) -> None:
     """Print one line per PR that still owes an answer."""
-    print(f"{'PR':>6}  {'REVIEW':18}  {'CHECKS':24}  TITLE")
+    print(f"{'PR':>6}  {'REVIEW':18}  {'CHECKS':24}  {'DRAFT':5}  TITLE")
     for pr in prs:
         checks = ",".join(pr.failed_checks) or "-"
-        print(f"{pr.number:>6}  {pr.review_decision or '-':18}  {checks[:24]:24}  {pr.title[:60]}")
+        draft = "draft" if pr.draft else "-"
+        print(f"{pr.number:>6}  {pr.review_decision or '-':18}  {checks[:24]:24}  {draft:5}  {pr.title[:60]}")
 
 
 def print_outcome(outcome: Outcome) -> None:
