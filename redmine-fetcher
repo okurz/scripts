@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Fetch a Redmine ticket with its journals and print it as markdown."""
 
+import json
 import os
+import runpy
 import sys
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,8 @@ import requests
 REQUEST_TIMEOUT = 30
 MIN_ARGV = 2
 DEFAULT_HOST = "progress.opensuse.org"
+CHALLENGE_STATUS = 403
+SOLVER_SCRIPT = Path(".local") / "bin" / "anubis-get"
 
 
 def load_config() -> tuple[str | None, str | None]:
@@ -52,6 +56,31 @@ def normalize_ticket_id(raw: str) -> str:
     return raw
 
 
+def load_solver() -> dict[str, Any]:
+    """Return the globals of the anubis-get proof-of-work solver, which ships as a script, not as an importable module."""
+    return runpy.run_path(str(Path.home() / SOLVER_SCRIPT))
+
+
+def interstitial_solver(response: requests.Response) -> dict[str, Any] | None:
+    """Return the anubis solver when the host answered with its proof-of-work interstitial instead of the ticket."""
+    if response.status_code != CHALLENGE_STATUS:
+        return None
+    solver = load_solver()
+    return solver if solver["needs_challenge"](response.text) else None
+
+
+def fetch_issue(url: str, headers: dict[str, str]) -> dict[str, Any]:
+    """Return the issue JSON, passing an anubis proof-of-work interstitial once when the host asks for it."""
+    response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
+    solver = interstitial_solver(response)
+    if solver is None:
+        response.raise_for_status()
+        return response.json()
+    session = requests.Session()
+    session.headers.update(headers)
+    return json.loads(solver["fetch"](url, session))
+
+
 def print_issue(issue: dict[str, Any], ticket_id: str, host: str) -> None:
     """Print the issue header and its description."""
     print(f"## Issue #{issue.get('id')}: {issue.get('subject')}")
@@ -85,11 +114,7 @@ def fetch_ticket(ticket_id: str) -> None:
     headers = {"X-Redmine-API-Key": token} if token else {}
 
     try:
-        response = requests.get(
-            f"{issue_url(host, ticket_id)}.json?include=journals", headers=headers, timeout=REQUEST_TIMEOUT
-        )
-        response.raise_for_status()
-        issue = response.json().get("issue", {})
+        issue = fetch_issue(f"{issue_url(host, ticket_id)}.json?include=journals", headers).get("issue", {})
     except requests.RequestException as e:
         print(f"Error fetching ticket {ticket_id}: {e}")
         sys.exit(1)

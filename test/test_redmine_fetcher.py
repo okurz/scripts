@@ -136,3 +136,58 @@ def test_main_fetches_the_normalized_ticket_id(sut, mocker, monkeypatch):
     sut.main()
 
     fetch_ticket.assert_called_once_with("249076")
+
+
+def test_load_solver_reads_the_script_from_the_home_directory(sut, tmp_path):
+    script = tmp_path / ".local" / "bin" / "anubis-get"
+    script.parent.mkdir(parents=True)
+    script.write_text('def needs_challenge(page):\n    return page == "interstitial"\n')
+
+    assert sut.load_solver()["needs_challenge"]("interstitial")
+
+
+def test_interstitial_solver_ignores_a_successful_response(sut, mocker):
+    load_solver = mocker.patch.object(sut, "load_solver")
+    response = mocker.MagicMock(status_code=200)
+
+    assert sut.interstitial_solver(response) is None
+
+    load_solver.assert_not_called()
+
+
+def test_interstitial_solver_ignores_a_forbidden_response_that_is_not_the_interstitial(sut, mocker):
+    solver = {"needs_challenge": mocker.MagicMock(return_value=False)}
+    mocker.patch.object(sut, "load_solver", return_value=solver)
+    response = mocker.MagicMock(status_code=403, text='{"errors":["Unauthorized"]}')
+
+    assert sut.interstitial_solver(response) is None
+
+
+def test_fetch_issue_raises_on_a_forbidden_response_that_is_not_the_interstitial(sut, mocker):
+    solver = {"needs_challenge": mocker.MagicMock(return_value=False)}
+    mocker.patch.object(sut, "load_solver", return_value=solver)
+    response = mocker.MagicMock(status_code=403, text='{"errors":["Unauthorized"]}')
+    response.raise_for_status.side_effect = requests.HTTPError("403 Client Error: Forbidden")
+    mocker.patch.object(sut.requests, "get", return_value=response)
+
+    with pytest.raises(requests.HTTPError):
+        sut.fetch_issue("https://progress.opensuse.org/issues/249076.json", {})
+
+
+def test_fetch_ticket_passes_the_interstitial_and_keeps_the_api_key_header(sut, mocker, capsys):
+    mocker.patch.object(sut.requests, "get", return_value=mocker.MagicMock(status_code=403, text="openSUSE check"))
+    solver = {
+        "needs_challenge": mocker.MagicMock(return_value=True),
+        "fetch": mocker.MagicMock(return_value='{"issue": {"id": 249076, "subject": "Keep Tumbleweed in sync"}}'),
+    }
+    mocker.patch.object(sut, "load_solver", return_value=solver)
+    session = mocker.patch.object(sut.requests, "Session").return_value
+    session.headers = {}
+    mocker.patch.object(sut, "resolve_credentials", return_value=("progress.opensuse.org", "t0ken"))
+
+    sut.fetch_ticket("249076")
+
+    out = capsys.readouterr().out
+    assert "## Issue #249076: Keep Tumbleweed in sync" in out
+    assert session.headers == {"X-Redmine-API-Key": "t0ken"}
+    assert solver["fetch"].call_args.args[1] is session
