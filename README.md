@@ -100,6 +100,11 @@ separates a password typed at a prompt from one passed as `--setopt pass=…`. `
 values for `pass`, `passx` and `*token*` keys and `//user:pass@` URL userinfo are
 redacted before logging, in `argv` and in the parent command lines.
 
+A mutating call with `stdin_tty=no` is refused with exit 1 unless
+`OSC_ALLOW_UNATTENDED_WRITES=1`, so an unattended process cannot delete OBS packages even
+with keyring or SSH credentials available; the attempt is logged as `kind=MUTATE` before
+the refusal.
+
 ```bash
 # Every mutating call from today
 grep kind=MUTATE ~/.local/state/osc-audit.log | grep "$(date -u +%F)"

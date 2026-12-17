@@ -184,6 +184,34 @@ def test_a_local_only_verb_is_logged_as_read(harness: Harness) -> None:
     assert " kind=read " in line
 
 
+def test_a_non_interactive_mutation_is_refused(harness: Harness) -> None:
+    result = harness.run("rdelete", "devel:openQA:testing", "osc")
+
+    assert result.returncode == 1
+    assert "refused a mutating call" in result.stderr
+    assert " kind=MUTATE " in audit_lines(harness.log)[0]
+    assert not (harness.root / "fake-argv").exists()
+
+
+def test_the_refusal_can_be_overridden(harness: Harness) -> None:
+    result = harness.run("rdelete", "devel:openQA:testing", "osc", env={"OSC_ALLOW_UNATTENDED_WRITES": "1"})
+
+    assert result.returncode == 0
+    assert result.stdout == "fake-osc\n"
+
+
+def test_a_mutation_from_a_tty_is_allowed(harness: Harness) -> None:
+    primary, secondary = pty.openpty()
+    try:
+        result = harness.run("rdelete", "devel:openQA:testing", "osc", stdin=secondary)
+    finally:
+        os.close(primary)
+        os.close(secondary)
+
+    assert result.returncode == 0
+    assert result.stdout == "fake-osc\n"
+
+
 def test_api_without_a_method_is_read(harness: Harness) -> None:
     harness.run("api", "/source/devel:openQA")
 
@@ -194,7 +222,7 @@ def test_api_without_a_method_is_read(harness: Harness) -> None:
 def test_arguments_reach_osc_unchanged(harness: Harness) -> None:
     arguments = ["commit", "devel:openQA:testing", "a b", "it's", 'say "hi"']
 
-    harness.run(*arguments)
+    harness.run(*arguments, env={"OSC_ALLOW_UNATTENDED_WRITES": "1"})
 
     (line,) = audit_lines(harness.log)
     assert f'argv="./osc {" ".join(arguments)}"' in line

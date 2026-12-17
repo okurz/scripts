@@ -305,13 +305,10 @@ write_audit_line() {
 }
 
 audit_invocation() {
-    local argv kind stdin_tty tty cwd parent grandparent line
+    local kind="$1" stdin_tty="$2"
+    shift 2
+    local argv tty cwd parent grandparent line
     argv="$(redact_words "$@")"
-    kind="$(invocation_kind "$@")"
-    stdin_tty=no
-    if [[ -t 0 ]]; then
-        stdin_tty=yes
-    fi
     tty="$(ps -o tty= -p $$ 2>/dev/null | tr -d '[:space:]')"
     if [[ -z "$tty" || "$tty" == '?' ]]; then
         tty='-'
@@ -328,9 +325,27 @@ audit_invocation() {
     write_audit_line "$line"
 }
 
+write_allowed() {
+    local kind="$1" stdin_tty="$2"
+    if [[ "$kind" == MUTATE && "$stdin_tty" == no && "${OSC_ALLOW_UNATTENDED_WRITES:-0}" != 1 ]]; then
+        echo "osc wrapper: refused a mutating call with stdin_tty=no, set OSC_ALLOW_UNATTENDED_WRITES=1 to allow it (logged in $AUDIT_LOG_FILE)" >&2
+        return 1
+    fi
+    return 0
+}
+
 main() {
+    local kind stdin_tty
     resolve_real_osc
-    audit_invocation "$@" || true
+    kind="$(invocation_kind "$@")"
+    stdin_tty=no
+    if [[ -t 0 ]]; then
+        stdin_tty=yes
+    fi
+    audit_invocation "$kind" "$stdin_tty" "$@" || true
+    if ! write_allowed "$kind" "$stdin_tty"; then
+        return 1
+    fi
     exec "$REAL_OSC" "$@"
 }
 
