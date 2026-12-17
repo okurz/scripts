@@ -6,6 +6,9 @@ set -eu
 # bypass the gemini-auth OAuth flat rate, so it must be gone before the service starts.
 unset GEMINI_API_KEY
 export OPENCODE_DISABLE_AUTOUPDATE=1
+# context-mode replaces tool output above 4 KB by default, which truncated
+# 6-9 KB delegated answers before the relay could return them.
+export CTX_REPLACE_TRIGGER_BYTES="${CTX_REPLACE_TRIGGER_BYTES:-16384}"
 # ~/.npmrc sets ignore-scripts=true, so an update can leave npm's stub launcher behind: a shell
 # script, while the real binary never starts with a shebang. Repair before exec, never after.
 bin="$HOME/.local/opencode2/bin/opencode2"
