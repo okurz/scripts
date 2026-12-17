@@ -1,6 +1,7 @@
 """Tests for the opencode wrapper: npm's unrun-postinstall stub must be repaired before exec."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,8 +74,8 @@ def test_a_binary_without_a_shebang_runs_without_the_fixer(tmp_path):
     home = tmp_path / "home"
     target = home / LAUNCHER
     target.parent.mkdir(parents=True)
-    target.symlink_to("/bin/echo")
-    result = run(wrapper, home, "not-a-stub")
+    target.symlink_to(Path(sys.executable).resolve())
+    result = run(wrapper, home, "-c", 'print("not-a-stub")')
     assert result.returncode == 0, result.stderr
     assert "not-a-stub" in result.stdout
     assert not (home / "fixer-ran").exists()
