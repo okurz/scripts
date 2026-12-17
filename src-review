@@ -282,6 +282,8 @@ def rows_from_pulls(
             decision = decide(pull, policy, context, replay=replay)
             if run is not None and decision.action == MERGE:
                 decision = run.apply(pull, decision)
+            elif run is not None and decision.action == APPROVED and run.approved(pull):
+                continue
             elif run is not None and decision.action == APPROVED:
                 decision = run.approve_head(pull, decision)
             rows.append(
@@ -1045,6 +1047,11 @@ class Run:
         key = ledger_key(pull["repo"], pull["number"], pull["meta"]["head_sha"])
         return bool(self.ledger.get(key, {}).get("merged_at"))
 
+    def approved(self, pull: dict[str, Any]) -> bool:
+        """Return whether this tool already approved this head."""
+        key = ledger_key(pull["repo"], pull["number"], pull["meta"]["head_sha"])
+        return bool(self.ledger.get(key, {}).get("approved_at"))
+
     def approve_head(self, pull: dict[str, Any], decision: Decision) -> Decision:
         """Approve and record one approve-only decision, never merging it."""
         state = self.state_of(pull, decision)
@@ -1053,14 +1060,14 @@ class Run:
             return self.fail(state, moved)
         if state.get("approved_at"):
             return Decision(action=APPROVED, reasons=(), facts=decision.facts)
-        budget = Context(
-            now=self.now,
-            approvals_today=approvals_today(self.ledger, self.now),
-            approvals_this_run=self.approved_now,
-        )
-        problem = approval_cap_reason(budget, self.policy)
-        if problem is None:
-            problem = post_approval(
+        posted = not reviews_at_head(pull, self.policy.actor)
+        if posted:
+            budget = Context(
+                now=self.now,
+                approvals_today=approvals_today(self.ledger, self.now),
+                approvals_this_run=self.approved_now,
+            )
+            problem = approval_cap_reason(budget, self.policy) or post_approval(
                 self.client,
                 PullRef(pull["repo"], pull["number"]),
                 pull_label(pull),
@@ -1068,11 +1075,11 @@ class Run:
                 self.policy.actor,
                 submission=True,
             )
-        if problem:
-            return self.fail(state, problem)
+            if problem:
+                return self.fail(state, problem)
+            self.approved_now += 1
         state["approved_at"] = self.now.isoformat()
         self.record(state)
-        self.approved_now += 1
         return Decision(action=APPROVED, reasons=(), facts=decision.facts)
 
     def apply(self, pull: dict[str, Any], decision: Decision) -> Decision:
@@ -1200,12 +1207,15 @@ def pending_pulls(
     ledger: dict[tuple[str, int, str], dict[str, Any]],
     pulled: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Return the snapshots of heads this tool approved but never merged, fresh from the API."""
+    """Return the merge-profile snapshots this tool approved but never merged, fresh from the API."""
     seen = {(pull["repo"], pull["number"]) for pull in pulled}
     pending = [
         snapshot_pull(client, PullRef(repo=repo, number=number))
         for (repo, number, _head), state in ledger.items()
-        if state.get("approved_at") and not state.get("merged_at") and (repo, number) not in seen
+        if state.get("approved_at")
+        and not state.get("merged_at")
+        and state.get("mode") != APPROVE_MODE
+        and (repo, number) not in seen
     ]
     return [pull for pull in pending if not pull["meta"]["merged"]]
 

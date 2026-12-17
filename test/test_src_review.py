@@ -1372,6 +1372,13 @@ def test_pending_pulls_refetches_approved_heads_that_are_missing_from_the_queue(
         (REPO, 1, head): merge_state(head=head, approved_at=NOW.isoformat(), merged_at=None),
         (REPO, 2, head): merge_state(pull=2, head=head, approved_at=NOW.isoformat()),
         (REPO, 3, head): merge_state(pull=3, head=head, approved_at=NOW.isoformat(), merged_at=None),
+        (SUBMISSION_REPO, 70, head): {
+            "repo": SUBMISSION_REPO,
+            "pull": 70,
+            "head_sha": head,
+            "mode": "approve",
+            "approved_at": NOW.isoformat(),
+        },
     }
 
     with httpx.Client(base_url="https://src.opensuse.org") as client:
@@ -1714,7 +1721,7 @@ def test_validate_run_refuses_approve_repos_with_merge(sut):
     assert "error: --approve-repos approves only" in result.output
 
 
-def test_cli_snapshots_the_approve_repos_queue(sut, fake_httpx, mocker):
+def test_cli_snapshots_the_approve_repos_queue(sut, fake_httpx, mocker, tmp_path):
     mocker.patch.object(sut, "load_token", return_value="tok")
     fake_httpx.on(
         f"/api/v1/repos/{SUBMISSION_REPO}/pulls",
@@ -1722,7 +1729,10 @@ def test_cli_snapshots_the_approve_repos_queue(sut, fake_httpx, mocker):
     )
     register_pull(fake_httpx, number=70, repo=SUBMISSION_REPO)
 
-    result = CliRunner().invoke(sut.app, ["--dry-run", "--approve-repos", SUBMISSION_REPO])
+    result = CliRunner().invoke(
+        sut.app,
+        ["--dry-run", "--approve-repos", SUBMISSION_REPO, "--ledger", str(tmp_path / "ledger.jsonl")],
+    )
 
     assert result.exit_code == 0
     assert result.output == f"escalate {SUBMISSION_REPO}!70: S1 submitter: cpanmirror is not the submission bot\n"
@@ -1783,4 +1793,44 @@ def test_approve_head_refuses_a_head_that_moved_after_my_approval(sut, fake_http
         outcome = run.approve_head(pull, decision)
 
     assert outcome.reasons == ("apply: the head moved after my approval of earlier",)
+    assert fake_httpx.paths() == []
+
+
+def test_approve_head_skips_a_head_the_actor_already_approved(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+    pull["reviews"].append({
+        "author": "okurz",
+        "state": "APPROVED",
+        "commit_id": SUBMISSION_HEAD,
+        "dismissed": False,
+        "submitted_at": "2026-12-17T17:40:38+01:00",
+    })
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        decision = sut.decide(pull, run.policy, sut.Context(now=SUB_NOW))
+        outcome = run.approve_head(pull, decision)
+
+    assert (outcome.action, outcome.reasons) == ("approved", ())
+    assert fake_httpx.paths() == []
+    assert last_state(tmp_path / "decisions.jsonl")["approved_at"] == SUB_NOW.isoformat()
+
+
+def test_rows_from_pulls_skips_a_head_this_tool_already_approved(sut, fake_httpx, tmp_path):
+    pull = submission_pull()
+
+    with httpx.Client(base_url="https://src.opensuse.org") as client:
+        run = submission_run(sut, client, tmp_path)
+        run.ledger = {
+            (SUBMISSION_REPO, 70, SUBMISSION_HEAD): {
+                "repo": SUBMISSION_REPO,
+                "pull": 70,
+                "head_sha": SUBMISSION_HEAD,
+                "mode": "approve",
+                "approved_at": SUB_NOW.isoformat(),
+            }
+        }
+        rows = sut.rows_from_pulls([pull], run.policy, sut.Context(now=SUB_NOW), run)
+
+    assert rows == []
     assert fake_httpx.paths() == []
