@@ -182,6 +182,26 @@ post an approval or a merge it attempted exits 1, and `OnFailure=src-review-mail
 mails the journal tail to okurz@suse.de; an ordinary rule escalation stays a digest line. Every mode reads the
 ledger, so a `--dry-run` reports the day's merge budget and the heads still waiting for a merge.
 
+A second, approve-only profile serves the routine os-autoinst/openQA submissions in `pool/`:
+`--approve-repos pool/openqa --approve-repos pool/os-autoinst` runs the S1-S9 policy (submission-bot
+author, an allowed `leap-*` base branch, a green build of the head, a `.changes` entry equal to the
+`.obsinfo` version, `legaldb` and `opensuse-review` approvals at the head, no unanswered human
+question, approval caps, 15 idle minutes) and only posts an `APPROVED` review. The profile has no
+merge path, and `--approve-repos` together with `--merge` is refused. It runs from `src-approve.timer`
+in `~/.config/systemd/user/` (06:37, 10:37, 14:37, 18:37).
+
+### src-approve-report
+
+Prints the review of those approve runs from the shared digest: schedule, run count of the window,
+new approvals, escalations with their gate reason, `stale for N days` once an escalation persists
+two days, and `quiet:` for pulls no longer reported. A fresh session runs this to perform the daily
+review, so the review carries no chat history.
+
+```bash
+src-approve-report
+src-approve-report --hours 48 --digest-file ~/.cache/src-review/digest.md
+```
+
 ### review-loop-supervise
 
 Keeps `review-bot-batch --watch` alive on a flaky GitHub: it replaces a slice whose census aborted

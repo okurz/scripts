@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Report the state of the src-approve automation: schedule, approvals, escalations.
+
+This is the durable form of the daily review: a fresh session with no context runs this script,
+reports its output, names the blocking condition of every escalation older than two days and never
+posts an approval or a merge by hand. The approvals themselves run from `src-approve.timer`, which
+needs no session at all.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import typer
+
+DEFAULT_DIGEST = "~/.cache/src-review/digest.md"
+DEFAULT_HOURS = 24
+DEFAULT_REPOS = ("pool/openqa", "pool/os-autoinst")
+DIGEST_FILE = Path(DEFAULT_DIGEST)
+STALE_DAYS = 2
+SECTIONS = re.compile(r"^## (?P<when>\S+) src-review$", re.MULTILINE)
+LINES = re.compile(r"^- (?P<action>[a-z]+): (?P<pull>\S+!\d+)(?: (?P<rest>.*))?$")
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One reported pull request action, with the first and last time the digest names it."""
+
+    pull: str
+    detail: str
+    first: datetime
+    last: datetime
+
+
+def moment(stamp: str) -> datetime:
+    """Parse an ISO-8601 timestamp as the digest writes it."""
+    return datetime.fromisoformat(stamp)
+
+
+def sections(text: str) -> list[tuple[datetime, list[str]]]:
+    """Return the digest sections as their timestamp and content lines."""
+    found: list[tuple[datetime, list[str]]] = []
+    matches = list(SECTIONS.finditer(text))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        found.append((moment(match["when"]), text[match.end() : end].splitlines()))
+    return found
+
+
+def entries(text: str, action: str) -> list[Entry]:
+    """Return one entry per pull request and detail, ordered by their first mention."""
+    seen: dict[tuple[str, str], Entry] = {}
+    for when, lines in sections(text):
+        for line in lines:
+            match = LINES.match(line.strip())
+            if match is None or match["action"] != action:
+                continue
+            key = (match["pull"], (match["rest"] or "").removeprefix("— "))
+            earlier = seen.get(key)
+            seen[key] = Entry(pull=key[0], detail=key[1], first=earlier.first if earlier else when, last=when)
+    return sorted(seen.values(), key=lambda entry: entry.first)
+
+
+def timer_state() -> str:
+    """Return one line on the timer's next and last fire, from systemd."""
+    completed = subprocess.run(
+        [
+            "systemctl",
+            "--user",
+            "show",
+            "src-approve.timer",
+            "-p",
+            "NextElapseUSecRealtime",
+            "-p",
+            "LastTriggerUSec",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    values = dict(line.split("=", 1) for line in completed.stdout.splitlines() if "=" in line)
+    return f"timer: next {values.get('NextElapseUSecRealtime') or 'unknown'}, last {values.get('LastTriggerUSec') or 'never'}"
+
+
+def repo_of(pull: str) -> str:
+    """Return the owner/repo part of a repo!number pull reference."""
+    return pull.rsplit("!", 1)[0]
+
+
+def report(text: str, now: datetime, hours: int, repos: frozenset[str]) -> str:
+    """Return the review lines for the digest window, naming stale escalations."""
+    since = now - timedelta(hours=hours)
+    runs = [when for when, _lines in sections(text) if when >= since]
+    approved = [entry for entry in entries(text, "approved") if entry.last >= since and repo_of(entry.pull) in repos]
+    later = {entry.pull: entry.last for entry in approved}
+    lines = [timer_state(), f"runs: {len(runs)} in the last {hours} hours"]
+    lines.extend(f"approved: {entry.pull}{f' {entry.detail}' if entry.detail else ''}" for entry in approved)
+    for entry in entries(text, "escalate"):
+        if repo_of(entry.pull) not in repos:
+            continue
+        if entry.last < since:
+            lines.append(f"quiet: {entry.pull} — {entry.detail} since {entry.first.date()}")
+            continue
+        if later.get(entry.pull, since) >= entry.last:
+            continue
+        age = (now - entry.first).days
+        stale = f" — stale for {age} days" if age >= STALE_DAYS else ""
+        lines.append(f"escalate: {entry.pull} — {entry.detail}{stale}")
+    return "\n".join(lines)
+
+
+@app.command()
+def main(
+    digest_file: Path = typer.Option(DIGEST_FILE, "--digest-file", help="Digest the runs append to."),
+    hours: int = typer.Option(DEFAULT_HOURS, "--hours", help="Window of the review in hours."),
+    repos: list[str] = typer.Option(
+        [], "--repos", help=f"Repos of the approve profile (default: {', '.join(DEFAULT_REPOS)})."
+    ),
+) -> None:
+    """Print the review of the src-approve automation."""
+    path = digest_file.expanduser()
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    typer.echo(report(text, datetime.now(tz=UTC), hours, frozenset(repos or DEFAULT_REPOS)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(app())

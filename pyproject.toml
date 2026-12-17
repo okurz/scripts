@@ -169,6 +169,7 @@ max-complexity = 9
     "PLR0917",
 ]
 "osc-sync-deps" = ["B008"]
+"src-approve-report" = ["B008"]
 "src-review" = [
     "B008",
     "FBT001",
