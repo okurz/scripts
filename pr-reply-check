@@ -15,6 +15,17 @@ Rules:
 - question-ending: the reply ends with a question instead of a decision.
 - phantom-decision: a `Pushed ...` line names no commit, e.g. the placeholder `<sha>`.
 - missing-decision: no line states one of the accepted decisions.
+- missing-addressee: the reply does not open with `@handle` or `Re review <id>`, so a reader cannot
+  tell whose point it answers.
+- missing-quote: no quoted passage, so a multi-person thread cannot match reply to message.
+- missing-permalink: no link to the quoted message. Advisory: a reply nested in its thread has one.
+- multi-handle-unaddressed: two or more handles in prose with no `### @handle` section per person.
+- missing-actor: no `Next: @handle <action>` line naming who moves next.
+- quote-not-verbatim: with `--source`, a quoted fragment does not appear in order in the source
+  message; `[…]` marks where the quote was cut.
+
+`--addressed` turns on the six addressing rules; `--source <file>` implies it and adds the verbatim
+check.
 """
 
 from __future__ import annotations
@@ -45,7 +56,17 @@ DECISION = re.compile(
 )
 PUSHED = re.compile(r"^pushed\s+(\S+)", re.IGNORECASE | re.MULTILINE)
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
+ADDRESSEE = re.compile(r"^(?:@[A-Za-z0-9-]+|re\s+(?:review|comment)\s+\d+)", re.IGNORECASE)
+QUOTE = re.compile(r"^>", re.MULTILINE)
+PERMALINK = re.compile(r"#(?:discussion_r|pullrequestreview-|issuecomment-)\d+")
+HANDLE = re.compile(r"@[A-Za-z0-9-]+")
+SECTION = re.compile(r"^###\s+@[A-Za-z0-9-]+\s*$", re.MULTILINE)
+ACTOR = re.compile(r"^next:\s*(?:@[A-Za-z0-9-]+|nothing)\b", re.IGNORECASE | re.MULTILINE)
+QUOTED = re.compile(r"^>\s?(.*)$", re.MULTILINE)
+CUT = re.compile(r"\[\s*(?:…|\.\.\.)\s*\]")
+WORD = re.compile(r"[A-Za-z0-9_]+(?:[./:_-][A-Za-z0-9_]+)*")
 LAST_CHAR = -1
+FIRST_LINE = 1
 
 
 @dataclass(frozen=True)
@@ -129,7 +150,107 @@ def phantom_finding(body: str, match: re.Match[str]) -> Finding:
     )
 
 
-def check(body: str, *, require_decision: bool = True) -> list[Finding]:
+def words(text: str) -> list[str]:
+    """Return the comparable words of a message, with markdown emphasis dropped."""
+    return [word.lower() for word in WORD.findall(text.replace("`", "").replace("*", ""))]
+
+
+def run_end(haystack: list[str], needle: list[str], start: int) -> int | None:
+    """Return the index just past the first in-order run of needle at or after start."""
+    for index in range(start, len(haystack) - len(needle) + 1):
+        if haystack[index : index + len(needle)] == needle:
+            return index + len(needle)
+    return None
+
+
+def quoted_fragments(body: str) -> list[tuple[int, str]]:
+    """Return each quoted fragment with the line it starts on, one per line and per `[…]` cut."""
+    fragments: list[tuple[int, str]] = []
+    for number, raw in enumerate(body.splitlines(), start=1):
+        match = QUOTED.match(raw)
+        if match:
+            fragments.extend((number, piece.strip()) for piece in CUT.split(match.group(1)) if piece.strip())
+    return fragments
+
+
+def verbatim_findings(body: str, source: str) -> list[Finding]:
+    """Return a finding per quoted fragment whose words are not in order in the source."""
+    available = words(source)
+    findings: list[Finding] = []
+    cursor = 0
+    for line, fragment in quoted_fragments(body):
+        wanted = words(fragment)
+        end = run_end(available, wanted, cursor) if wanted else cursor
+        if end is None:
+            findings.append(
+                Finding(
+                    "quote-not-verbatim",
+                    BLOCKER,
+                    line,
+                    f'"{fragment[:40]}" is not verbatim in the message it quotes',
+                )
+            )
+            continue
+        cursor = end
+    return findings
+
+
+def addressing_findings(body: str) -> list[Finding]:
+    """Return what a reader needs to tell whose point a reply answers and who moves next."""
+    blocks = paragraphs(body)
+    start = blocks[0][0] if blocks else FIRST_LINE
+    findings: list[Finding] = []
+    if not ADDRESSEE.match(blocks[0][1] if blocks else ""):
+        findings.append(
+            Finding(
+                "missing-addressee",
+                BLOCKER,
+                start,
+                'open with "@handle in [message](permalink)" or "Re review <id>"; nothing names whose point this answers',
+            )
+        )
+    if not QUOTE.search(body):
+        findings.append(
+            Finding("missing-quote", BLOCKER, start, "no quoted passage; quote the sentence answered, cut with […]")
+        )
+    if not PERMALINK.search(body):
+        findings.append(
+            Finding(
+                "missing-permalink",
+                WARNING,
+                start,
+                "no link to the quoted message; a reply outside its thread needs one",
+            )
+        )
+    handles = {handle.lower() for handle in HANDLE.findall(body)}
+    if len(handles) > 1 and not SECTION.search(body):
+        findings.append(
+            Finding(
+                "multi-handle-unaddressed",
+                BLOCKER,
+                start,
+                f'{len(handles)} handles in prose; give each person a "### @handle" section',
+            )
+        )
+    if not ACTOR.search(body):
+        findings.append(
+            Finding(
+                "missing-actor",
+                BLOCKER,
+                len(body.splitlines()),
+                'no "Next: @handle <action>" line; name who moves next',
+            )
+        )
+    return findings
+
+
+def check(
+    body: str,
+    *,
+    require_decision: bool = True,
+    require_addressing: bool = False,
+    source: str | None = None,
+) -> list[Finding]:
     """Return every finding of a reply body, in reading order."""
     findings = [
         finding
@@ -144,6 +265,10 @@ def check(body: str, *, require_decision: bool = True) -> list[Finding]:
         for match in PUSHED.finditer(body)
         if not COMMIT.match(match.group(1).rstrip(":.,;"))
     )
+    if require_addressing:
+        findings.extend(addressing_findings(body))
+        if source is not None:
+            findings.extend(verbatim_findings(body, source))
     if require_decision and not DECISION.search(body):
         findings.append(
             Finding(
@@ -174,9 +299,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="do not require a decision line, for a request for information rather than a reply",
     )
+    parser.add_argument(
+        "--addressed",
+        action="store_true",
+        help="also require an addressee, a quoted passage, a permalink and a Next: line",
+    )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help="message the reply quotes; enables --addressed and checks each fragment is verbatim",
+    )
     args = parser.parse_args(argv)
     text = sys.stdin.read() if args.body == "-" else Path(args.body).read_text(encoding="utf-8")
-    return report(check(text, require_decision=not args.allow_no_decision))
+    source = args.source.read_text(encoding="utf-8") if args.source else None
+    return report(
+        check(
+            text,
+            require_decision=not args.allow_no_decision,
+            require_addressing=args.addressed or source is not None,
+            source=source,
+        )
+    )
 
 
 if __name__ == "__main__":
