@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Print OpenCode plugins pinned in opencode.jsonc that are behind npm latest."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("OPENCODE_PLUGINS_OUTDATED_CONFIG",
+                            Path.home() / ".config/opencode/opencode.jsonc"))
+SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+NPM = shutil.which("npm") or str(Path.home() / ".npm-packages/bin/npm")
+
+
+def strip_jsonc(text):
+    out = []
+    i = 0
+    in_string = False
+    while i < len(text):
+        c = text[i]
+        if in_string:
+            out.append(c)
+            if c == "\\" and i + 1 < len(text):
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_string = False
+            i += 1
+            continue
+        if c == '"':
+            in_string = True
+            out.append(c)
+            i += 1
+        elif text.startswith("//", i):
+            while i < len(text) and text[i] not in "\r\n":
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = len(text) if end < 0 else end + 2
+        else:
+            out.append(c)
+            i += 1
+    without_comments = "".join(out)
+    result = []
+    i = 0
+    in_string = False
+    while i < len(without_comments):
+        c = without_comments[i]
+        if in_string:
+            result.append(c)
+            if c == "\\" and i + 1 < len(without_comments):
+                result.append(without_comments[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_string = False
+            i += 1
+            continue
+        if c == '"':
+            in_string = True
+            result.append(c)
+            i += 1
+        elif c == ",":
+            j = i + 1
+            while j < len(without_comments) and without_comments[j].isspace():
+                j += 1
+            if j >= len(without_comments) or without_comments[j] not in "}]":
+                result.append(c)
+            i += 1
+        else:
+            result.append(c)
+            i += 1
+    return "".join(result)
+
+
+def split_spec(spec):
+    if not isinstance(spec, str) or spec.startswith((".", "/", "github:", "file:")):
+        return None
+    if spec.startswith("@"):
+        idx = spec.rfind("@")
+        if idx <= 0:
+            return None
+        pkg, version = spec[:idx], spec[idx + 1:]
+    else:
+        if "@" not in spec:
+            return None
+        pkg, version = spec.rsplit("@", 1)
+    if not SEMVER.match(version):
+        return None
+    return pkg, version
+
+
+def latest_version(pkg):
+    result = subprocess.run(
+        [NPM, "view", pkg, "version"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"npm view {pkg} failed: {result.stderr.strip()}")
+    version = result.stdout.strip().splitlines()[-1].strip() if result.stdout.strip() else ""
+    if not version:
+        raise RuntimeError(f"npm view {pkg} returned no version")
+    return version
+
+
+def main():
+    try:
+        entries = json.loads(strip_jsonc(CONFIG.read_text()))["plugins"]
+    except Exception as exc:
+        print(f"cannot read plugins from {CONFIG}: {exc}", file=sys.stderr)
+        return 2
+    rows = []
+    for entry in entries:
+        spec = entry.get("package") if isinstance(entry, dict) else entry
+        parsed = split_spec(spec)
+        if not parsed:
+            continue
+        pkg, pinned = parsed
+        try:
+            latest = latest_version(pkg)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if latest != pinned:
+            rows.append((pkg, pinned, latest))
+    if rows:
+        width = max(len(pkg) for pkg, _, _ in rows)
+        for pkg, pinned, latest in rows:
+            url = f"https://www.npmjs.com/package/{pkg}/v/{latest}"
+            print(f"{pkg:<{width}}  {pinned} -> {latest}  {url}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

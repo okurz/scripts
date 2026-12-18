@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+out="$("$HOME/bin/opencode-plugins-outdated")"
+[ -n "$out" ] || exit 0
+count="$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+{
+  printf 'The following pinned OpenCode plugins in ~/.config/opencode/opencode.jsonc are behind npm latest:\n\n'
+  printf '%s\n' "$out"
+  printf '\nReview changelogs, update the pins, then verify with:\n  opencode reload\n  opencode plugin list\n  opencode debug agents\n  ctx_doctor\n'
+} | mutt -s "[opencode] $count plugin update(s) available" \
+    -e 'my_hdr From: opencode-plugins <okurz@suse.de>' okurz@suse.de
