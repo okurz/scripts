@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -558,6 +559,107 @@ def test_session_env_keeps_a_chosen_cluster(sut, mocker):
     assert sut.session_env(make_pr(sut), apply=False, jobs=4)["TEST_PG_PATH"] == "/dev/shm/mine"
 
 
+def test_cleanup_test_cluster_ignores_a_missing_path(sut, tmp_path, fake_subprocess):
+    sut.cleanup_test_cluster(tmp_path / "missing")
+    assert not fake_subprocess.calls
+
+
+def test_cleanup_test_cluster_removes_a_stopped_directory(sut, tmp_path, fake_subprocess):
+    cluster = tmp_path / "tpg-stopped"
+    cluster.mkdir()
+    (cluster / "data").write_text("x", encoding="utf-8")
+    sut.cleanup_test_cluster(cluster)
+    assert not cluster.exists()
+    assert not fake_subprocess.calls
+
+
+def test_cleanup_test_cluster_stops_a_running_cluster(sut, tmp_path, fake_subprocess):
+    cluster = tmp_path / "tpg-running"
+    cluster.mkdir()
+    (cluster / "postmaster.pid").write_text("1", encoding="utf-8")
+    fake_subprocess.on(["pg_ctl", "-D", str(cluster), "-s", "stop", "-m", "fast"], returncode=0)
+    sut.cleanup_test_cluster(cluster)
+    assert not cluster.exists()
+    assert len(fake_subprocess.commands(["pg_ctl"])) == 1
+
+
+def test_cleanup_test_cluster_falls_back_to_immediate_stop(sut, tmp_path, fake_subprocess):
+    cluster = tmp_path / "tpg-running"
+    cluster.mkdir()
+    (cluster / "postmaster.pid").write_text("1", encoding="utf-8")
+    fake_subprocess.on(["pg_ctl", "-D", str(cluster), "-s", "stop", "-m", "fast"], returncode=1)
+    fake_subprocess.on(["pg_ctl", "-D", str(cluster), "-s", "stop", "-m", "immediate"], returncode=0)
+    sut.cleanup_test_cluster(cluster)
+    assert not cluster.exists()
+    modes = [cmd[cmd.index("-m") + 1] for cmd in fake_subprocess.commands(["pg_ctl"])]
+    assert modes == ["fast", "immediate"]
+
+
+def test_cleanup_test_cluster_keeps_the_directory_when_stop_fails(sut, tmp_path, fake_subprocess):
+    cluster = tmp_path / "tpg-running"
+    cluster.mkdir()
+    (cluster / "postmaster.pid").write_text("1", encoding="utf-8")
+    fake_subprocess.on(["pg_ctl", "-D", str(cluster), "-s", "stop", "-m", "fast"], returncode=1)
+    fake_subprocess.on(["pg_ctl", "-D", str(cluster), "-s", "stop", "-m", "immediate"], returncode=1)
+    sut.cleanup_test_cluster(cluster)
+    assert (cluster / "postmaster.pid").exists()
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "expected"),
+    [(0, "0\n", False), (0, "2\n", True), (0, "", True), (1, "1\n", True), (1, "", True)],
+)
+def test_has_client_connections_reports_connected_clients(sut, tmp_path, fake_subprocess, returncode, stdout, expected):
+    cluster = tmp_path / "tpg"
+    fake_subprocess.on(["psql", "-h", str(cluster)], stdout=stdout, returncode=returncode)
+    assert sut.has_client_connections(cluster) is expected
+
+
+def test_reap_stale_clusters_ignores_a_missing_root(sut, tmp_path):
+    sut.reap_stale_clusters(tmp_path / "missing", min_age=0)
+
+
+def test_reap_stale_clusters_removes_old_stopped_directories_only(sut, tmp_path):
+    old = tmp_path / "tpg-sweep-old"
+    old.mkdir()
+    (old / "data").write_text("x", encoding="utf-8")
+    fresh = tmp_path / "tpg-sweep-fresh"
+    fresh.mkdir()
+    unrelated = tmp_path / "tpg-other"
+    unrelated.mkdir()
+    file_path = tmp_path / "tpg-sweep-file"
+    file_path.write_text("x", encoding="utf-8")
+    for path in (old, unrelated, file_path):
+        os.utime(path, (0, 0))
+    sut.reap_stale_clusters(tmp_path, min_age=sut.STALE_CLUSTER_AGE)
+    assert not old.exists()
+    assert fresh.exists()
+    assert unrelated.exists()
+    assert file_path.exists()
+
+
+def test_reap_stale_clusters_stops_a_running_cluster_without_clients(sut, tmp_path, mocker):
+    cluster = tmp_path / "tpg-sweep-old"
+    cluster.mkdir()
+    (cluster / "postmaster.pid").write_text("1", encoding="utf-8")
+    os.utime(cluster, (0, 0))
+    mocker.patch.object(sut, "has_client_connections", return_value=False)
+    cleanup = mocker.patch.object(sut, "cleanup_test_cluster")
+    sut.reap_stale_clusters(tmp_path, min_age=3600)
+    cleanup.assert_called_once_with(cluster)
+
+
+def test_reap_stale_clusters_keeps_a_running_cluster_with_clients(sut, tmp_path, mocker):
+    cluster = tmp_path / "tpg-sweep-old"
+    cluster.mkdir()
+    (cluster / "postmaster.pid").write_text("1", encoding="utf-8")
+    os.utime(cluster, (0, 0))
+    mocker.patch.object(sut, "has_client_connections", return_value=True)
+    cleanup = mocker.patch.object(sut, "cleanup_test_cluster")
+    sut.reap_stale_clusters(tmp_path, min_age=3600)
+    cleanup.assert_not_called()
+
+
 def test_write_ledger_records_head_status_and_log(sut, cache, tmp_path):
     sut.write_ledger(cache, make_pr(sut), status="ok", log=tmp_path / "run.log")
     recorded = json.loads((cache / "os-autoinst-openQA-8141.json").read_text(encoding="utf-8"))
@@ -612,6 +714,17 @@ def test_sweep_one_records_a_timeout_as_its_own_status(sut, cache, tmp_path, moc
     outcome = sut.sweep_one(make_pr(sut), worktree(sut, tmp_path), args(), tmp_path)
     assert (outcome.status, outcome.reason) == ("timeout", f"exit {sut.TIMEOUT_EXIT}")
     assert json.loads((cache / "os-autoinst-openQA-8141.json").read_text(encoding="utf-8"))["status"] == "timeout"
+
+
+@pytest.mark.parametrize(("code", "status"), [(0, "ok"), (124, "timeout"), (3, "failed")])
+def test_sweep_one_cleans_up_its_own_cluster(sut, tmp_path, mocker, code, status):
+    mocker.patch.dict("os.environ", {}, clear=True)
+    mocker.patch.object(sut, "TEST_DB_ROOT", str(tmp_path))
+    mocker.patch.object(sut, "run_logged", return_value=code)
+    cleanup = mocker.patch.object(sut, "cleanup_test_cluster")
+    outcome = sut.sweep_one(make_pr(sut), worktree(sut, tmp_path), args(jobs=2), tmp_path)
+    assert outcome.status == status
+    cleanup.assert_called_once_with(tmp_path / "tpg-sweep-8141")
 
 
 def test_print_prs_names_failing_checks(sut, capsys):
@@ -716,14 +829,17 @@ def test_main_audits_the_prs_that_owe_an_answer(sut, mocker, capsys):
 def test_main_lets_apply_imply_a_run(sut, mocker):
     mocker.patch.object(sut, "infer_repo", return_value="o/r")
     mocker.patch.object(sut, "fetch_prs", return_value=[make_pr(sut, decision="CHANGES_REQUESTED")])
+    reap = mocker.patch.object(sut, "reap_stale_clusters")
     sweep = mocker.patch.object(sut, "sweep", return_value=0)
     assert sut.main(["--apply"]) == 0
     assert sweep.call_args.args[1].run is True
+    reap.assert_called_once_with()
 
 
 def test_main_lets_apply_comments_imply_a_run_without_pushing(sut, mocker):
     mocker.patch.object(sut, "infer_repo", return_value="o/r")
     mocker.patch.object(sut, "fetch_prs", return_value=[make_pr(sut, decision="CHANGES_REQUESTED")])
+    mocker.patch.object(sut, "reap_stale_clusters")
     sweep = mocker.patch.object(sut, "sweep", return_value=0)
     assert sut.main(["--apply-comments"]) == 0
     assert (sweep.call_args.args[1].run, sweep.call_args.args[1].apply) == (True, False)

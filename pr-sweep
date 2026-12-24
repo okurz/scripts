@@ -15,9 +15,10 @@ in ``<cache>/<slug>.json``. A session changes nothing unless ``--apply`` is give
 which adds ``--post-replies`` and exports ``PR_SWEEP_APPLY_COMMENTS=1``. Without it a session writes
 the reply body to ``~/.cache/pr-followup/drafts/<owner>-<repo>-<n>.md`` and names it. ``-j N`` runs N sessions at
 once; above 1 every session gets its own
-``TEST_PG_PATH`` so openQA's suites do not share one PostgreSQL cluster. A PR that cannot be
-worked is reported with the reason and the sweep continues; the exit code is 1 when any session
-failed.
+``TEST_PG_PATH`` so openQA's suites do not share one PostgreSQL cluster; that cluster is stopped
+and removed when the session ends, including on timeout, and stale per-PR clusters without client
+connections are reaped at startup. A PR that cannot be worked is reported with the reason and the
+sweep continues; the exit code is 1 when any session failed.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -44,6 +46,7 @@ DEFAULT_JOBS = 1
 GH_ATTEMPTS = 3
 GH_RETRY_WAITS = (15.0, 45.0)
 TEST_DB_ROOT = "/dev/shm"
+STALE_CLUSTER_AGE = 24 * 60 * 60
 TIMEOUT_EXIT = 124
 FAILED_STATES = frozenset({"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([^/]+/[^/.]+)")
@@ -335,6 +338,13 @@ def session_command(
     return ["pi", *model_flags(model, "--model"), "--mode", "json", "-p", f"/pr-watch {arguments}"]
 
 
+def test_cluster_path(pr: Pr, *, jobs: int) -> Path | None:
+    """Return the per-session test cluster path when this session gets its own cluster."""
+    if jobs <= 1 or os.environ.get("TEST_PG_PATH"):
+        return None
+    return Path(TEST_DB_ROOT) / f"tpg-sweep-{pr.number}"
+
+
 def session_env(pr: Pr, *, apply: bool, jobs: int, post_replies: bool = False) -> dict[str, str]:
     """Return the session environment: unattended, and its own test cluster when running in parallel."""
     env = {name: value for name, value in os.environ.items() if name not in PARENT_SESSION_VARS}
@@ -345,9 +355,46 @@ def session_env(pr: Pr, *, apply: bool, jobs: int, post_replies: bool = False) -
         env["PR_SWEEP_APPLY"] = "1"
     if post_replies:
         env["PR_SWEEP_APPLY_COMMENTS"] = "1"
-    if jobs > 1 and not env.get("TEST_PG_PATH"):
-        env["TEST_PG_PATH"] = f"{TEST_DB_ROOT}/tpg-sweep-{pr.number}"
+    if cluster := test_cluster_path(pr, jobs=jobs):
+        env["TEST_PG_PATH"] = str(cluster)
     return env
+
+
+def cleanup_test_cluster(path: Path) -> None:
+    """Stop a per-session PostgreSQL cluster and remove its directory."""
+    if not path.exists():
+        return
+    if (path / "postmaster.pid").exists():
+        for mode in ("fast", "immediate"):
+            stopped = run(["pg_ctl", "-D", str(path), "-s", "stop", "-m", mode, "-w", "-t", "30"])
+            if stopped.returncode == 0:
+                break
+        else:
+            return
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def has_client_connections(path: Path) -> bool:
+    """Return whether clients may be connected; unreadable state counts as busy."""
+    query = "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()"
+    result = run(["psql", "-h", str(path), "-d", "postgres", "-Atc", query])
+    return result.returncode != 0 or result.stdout.strip() != "0"
+
+
+def reap_stale_clusters(root: Path = Path(TEST_DB_ROOT), *, min_age: float = STALE_CLUSTER_AGE) -> None:
+    """Stop and remove old per-session PostgreSQL clusters without client connections."""
+    if not root.is_dir():
+        return
+    now = time.time()
+    for path in root.glob("tpg-sweep-*"):
+        if not path.is_dir() or now - path.stat().st_mtime < min_age:
+            continue
+        if (path / "postmaster.pid").exists():
+            if has_client_connections(path):
+                continue
+            cleanup_test_cluster(path)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def ledger_path(cache: Path, pr: Pr) -> Path:
@@ -399,15 +446,20 @@ def sweep_one(pr: Pr, worktree: Worktree, args: argparse.Namespace, log_dir: Pat
     if worktree.state != "ready":
         return Outcome(pr, worktree, worktree.state, Path(), worktree.reason or UNUSABLE[worktree.state])
     log = log_dir / f"{pr.slug}.log"
-    code = run_logged(
-        session_command(
-            pr, worktree, runner=args.runner, model=args.model, apply=args.apply, post_replies=args.apply_comments
-        ),
-        cwd=worktree.path,
-        env=session_env(pr, apply=args.apply, jobs=args.jobs, post_replies=args.apply_comments),
-        log=log,
-        timeout=args.timeout,
-    )
+    cluster = test_cluster_path(pr, jobs=args.jobs)
+    try:
+        code = run_logged(
+            session_command(
+                pr, worktree, runner=args.runner, model=args.model, apply=args.apply, post_replies=args.apply_comments
+            ),
+            cwd=worktree.path,
+            env=session_env(pr, apply=args.apply, jobs=args.jobs, post_replies=args.apply_comments),
+            log=log,
+            timeout=args.timeout,
+        )
+    finally:
+        if cluster:
+            cleanup_test_cluster(cluster)
     if code == 0:
         write_ledger(cache_dir(args), pr, status="ok", log=log)
         draft = draft_path(pr)
@@ -551,6 +603,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def dispatch(prs: list[Pr], args: argparse.Namespace) -> int:
+    """Print the audit or run the requested sweep."""
+    if not args.prepare and not args.run:
+        print_prs(prs)
+        return 0
+    if args.run:
+        reap_stale_clusters()
+    return sweep(prs, args)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Audit, prepare or sweep the own open PRs that owe an answer."""
     args = parse_args(argv)
@@ -571,11 +633,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.prs
             else fetch_prs(repo, limit=args.limit, author=args.author)
         )
-        prs = select_prs(found, args)
-        if not args.prepare and not args.run:
-            print_prs(prs)
-            return 0
-        return sweep(prs, args)
+        return dispatch(select_prs(found, args), args)
     except RuntimeError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
