@@ -305,8 +305,8 @@ write_audit_line() {
 }
 
 audit_invocation() {
-    local kind="$1" stdin_tty="$2"
-    shift 2
+    local kind="$1" stdin_tty="$2" outcome="$3"
+    shift 3
     local argv tty cwd parent grandparent line
     argv="$(redact_words "$@")"
     tty="$(ps -o tty= -p $$ 2>/dev/null | tr -d '[:space:]')"
@@ -316,8 +316,8 @@ audit_invocation() {
     cwd="$PWD"
     parent="$(redact_cmdline "$(process_cmdline "$PPID")")"
     grandparent="$(redact_cmdline "$(process_cmdline "$(parent_pid_of "$PPID")")")"
-    line="$(printf '%s uid=%s pid=%s ppid=%s tty=%s stdin_tty=%s kind=%s cwd=%s apiurl=%s config=%s argv="%s" parent="%s" grandparent="%s"' \
-        "$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' -1)" "${UID:-0}" "$$" "$PPID" "$tty" "$stdin_tty" "$kind" \
+    line="$(printf '%s uid=%s pid=%s ppid=%s tty=%s stdin_tty=%s kind=%s outcome=%s cwd=%s apiurl=%s config=%s argv="%s" parent="%s" grandparent="%s"' \
+        "$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' -1)" "${UID:-0}" "$$" "$PPID" "$tty" "$stdin_tty" "$kind" "$outcome" \
         "$cwd" "$(mask_userinfo "$(api_url "$@")")" "$(config_path "$@")" \
         "$0${argv:+ $argv}" "$parent" "$grandparent")"
     line="${line//$'\n'/\\n}"
@@ -327,23 +327,25 @@ audit_invocation() {
 
 write_allowed() {
     local kind="$1" stdin_tty="$2"
-    if [[ "$kind" == MUTATE && "$stdin_tty" == no && "${OSC_ALLOW_UNATTENDED_WRITES:-0}" != 1 ]]; then
-        echo "osc wrapper: refused a mutating call with stdin_tty=no, set OSC_ALLOW_UNATTENDED_WRITES=1 to allow it (logged in $AUDIT_LOG_FILE)" >&2
-        return 1
-    fi
-    return 0
+    [[ "$kind" != MUTATE || "$stdin_tty" != no || "${OSC_ALLOW_UNATTENDED_WRITES:-0}" == 1 ]]
 }
 
 main() {
-    local kind stdin_tty
+    local kind stdin_tty outcome
     resolve_real_osc
     kind="$(invocation_kind "$@")"
     stdin_tty=no
     if [[ -t 0 ]]; then
         stdin_tty=yes
     fi
-    audit_invocation "$kind" "$stdin_tty" "$@" || true
-    if ! write_allowed "$kind" "$stdin_tty"; then
+    if write_allowed "$kind" "$stdin_tty"; then
+        outcome=allowed
+    else
+        outcome=refused
+    fi
+    audit_invocation "$kind" "$stdin_tty" "$outcome" "$@" || true
+    if [[ "$outcome" == refused ]]; then
+        echo "osc wrapper: refused a mutating call with stdin_tty=no, set OSC_ALLOW_UNATTENDED_WRITES=1 to allow it (logged in $AUDIT_LOG_FILE)" >&2
         return 1
     fi
     exec "$REAL_OSC" "$@"

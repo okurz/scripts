@@ -15,7 +15,21 @@ import pytest
 
 WRAPPER = Path(__file__).resolve().parent.parent / "osc"
 ROTATE_BYTES = 8 * 1024 * 1024
-FIELDS = ("uid", "pid", "ppid", "tty", "stdin_tty", "kind", "cwd", "apiurl", "config", "argv", "parent", "grandparent")
+FIELDS = (
+    "uid",
+    "pid",
+    "ppid",
+    "tty",
+    "stdin_tty",
+    "kind",
+    "outcome",
+    "cwd",
+    "apiurl",
+    "config",
+    "argv",
+    "parent",
+    "grandparent",
+)
 FAKE_OSC = """#!/bin/bash
 if [[ -n "${FAKE_OSC_ARGV_FILE:-}" ]]; then
     printf '%s\\n' "$0" "$@" >"$FAKE_OSC_ARGV_FILE"
@@ -190,6 +204,7 @@ def test_a_non_interactive_mutation_is_refused(harness: Harness) -> None:
     assert result.returncode == 1
     assert "refused a mutating call" in result.stderr
     assert " kind=MUTATE " in audit_lines(harness.log)[0]
+    assert "outcome=refused" in audit_lines(harness.log)[0]
     assert not (harness.root / "fake-argv").exists()
 
 
@@ -210,6 +225,7 @@ def test_a_mutation_from_a_tty_is_allowed(harness: Harness) -> None:
 
     assert result.returncode == 0
     assert result.stdout == "fake-osc\n"
+    assert "outcome=allowed" in audit_lines(harness.log)[0]
 
 
 def test_api_without_a_method_is_read(harness: Harness) -> None:
