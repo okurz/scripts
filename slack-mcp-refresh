@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Refresh the xoxc/xoxd session tokens used by the shared Slack MCP server.
+
+Why this is not a one-liner: the Slack desktop app stores the `d` cookie encrypted
+with a key held by the XDG secret portal (Local State os_crypt.portal), which a
+process outside the flatpak sandbox cannot read. So we copy the Electron profile
+to ~/Downloads (the only path the flatpak can see), relaunch Slack on that copy
+with --remote-debugging-port (Electron refuses a debug port on the default
+profile), let the app itself decrypt, and pull token+cookie over CDP.
+
+Usage: slack-mcp-refresh [--keep-running]   (restarts Slack twice; ~60s)
+Exit codes: 0 ok, 1 failure (Slack is relaunched either way).
+"""
+import asyncio, json, os, shutil, subprocess, sys, time, urllib.request
+
+APP = "com.slack.Slack"
+PORT = 9222
+PROFILE_SRC = os.path.expanduser("~/.var/app/com.slack.Slack/config/Slack")
+PROBE_DIR = os.path.expanduser("~/Downloads/slack-probe")
+PROBE = PROFILE_DIR = os.path.join(PROBE_DIR, "profile")
+CRED = os.path.expanduser("~/.config/slack-mcp/credentials.json")
+ENV = os.path.expanduser("~/.config/slack-mcp/env")
+EXCLUDES = ["Cache/", "Code Cache/", "Service Worker/", "GPUCache/", "GPUPersistentCache/",
+            "Crashpad/", "logs/", "sentry/", "DawnCache/", "DawnGraphiteCache/",
+            "blob_storage/", "SharedDictionary/", "SharedStorage*", "VideoDecodeStats/",
+            "Singleton*", "StaleCookies-*"]
+
+
+def log(m):
+    print("[slack-mcp-refresh]", m, flush=True)
+
+
+def slack_alive():
+    return subprocess.run(["pgrep", "-f", "/app/extra/slack"], capture_output=True).returncode == 0
+
+
+def slack_stop():
+    subprocess.run(["flatpak", "kill", APP], check=False)
+    for _ in range(20):
+        if not slack_alive():
+            return True
+        time.sleep(1)
+    return not slack_alive()
+
+
+def slack_start(*args):
+    subprocess.Popen(["flatpak", "run", APP, *args],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def http(path):
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=5) as r:
+        return json.load(r)
+
+
+def wait_cdp(timeout=90):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            http("/json/version")
+            return True
+        except Exception:
+            time.sleep(1)
+    return False
+
+
+async def cdp(ws_url, calls):
+    import websockets
+    async with websockets.connect(ws_url, max_size=None) as ws:
+        out = {}
+        for i, (mid, method, params) in enumerate(calls, 1):
+            await ws.send(json.dumps({"id": i, "method": method, "params": params}))
+            while True:
+                msg = json.loads(await ws.recv())
+                if msg.get("id") == i:
+                    out[mid] = msg
+                    break
+        return out
+
+
+def copy_profile():
+    if os.path.exists(PROBE_DIR):
+        shutil.rmtree(PROBE_DIR)
+    os.makedirs(PROBE, exist_ok=True)
+    cmd = ["rsync", "-a"]
+    for e in EXCLUDES:
+        cmd += ["--exclude", e]
+    cmd += [PROFILE_SRC + "/", PROBE + "/"]
+    subprocess.run(cmd, check=True)
+
+
+def extract():
+    page = next((t for t in http("/json/list")
+                 if t["type"] == "page" and "slack.com/client" in t.get("url", "")), None)
+    if not page:
+        raise RuntimeError("no slack.com/client page target")
+    expr = ("(() => {try{const c=JSON.parse(localStorage.localConfig_v2);"
+            "return JSON.stringify(Object.fromEntries(Object.entries(c.teams||{})"
+            ".map(([k,v])=>[k,{name:v.name,token:v.token,url:v.url}])));}catch(e){return 'ERR '+e}})()")
+    res = asyncio.run(cdp(page["webSocketDebuggerUrl"],
+                          [("ls", "Runtime.evaluate", {"expression": expr, "returnByValue": True})]))
+    val = res["ls"]["result"]["result"].get("value")
+    if not val or str(val).startswith("ERR"):
+        raise RuntimeError(f"localStorage read failed: {str(val)[:200]}")
+    teams = json.loads(val)
+    bws = http("/json/version")["webSocketDebuggerUrl"]
+    ck = asyncio.run(cdp(bws, [("c", "Storage.getCookies", {})]))["c"]["result"]["cookies"]
+    d = next((c for c in ck if c["name"] == "d" and "slack.com" in c["domain"]), None)
+    if not d:
+        raise RuntimeError("no `d` cookie")
+    return teams, d["value"]
+
+
+def api_check(token, cookie):
+    import urllib.parse
+    req = urllib.request.Request(
+        "https://slack.com/api/auth.test?" + urllib.parse.urlencode({"token": token}),
+        headers={"Cookie": "d=" + cookie, "User-Agent": "Mozilla/5.0"})
+    return json.load(urllib.request.urlopen(req, timeout=15))
+
+
+def write_env(teams, cookie):
+    tok = list(teams.values())[0]["token"]
+    keep = {}
+    if os.path.exists(ENV):
+        for line in open(ENV):
+            if "=" in line and not line.startswith("#"):
+                k, v = line.rstrip("\n").split("=", 1)
+                keep[k] = v
+    keep.update({"SLACK_MCP_XOXC_TOKEN": tok, "SLACK_MCP_XOXD_TOKEN": cookie,
+                 "SLACK_MCP_HOST": keep.get("SLACK_MCP_HOST", "127.0.0.1"),
+                 "SLACK_MCP_PORT": keep.get("SLACK_MCP_PORT", "13080"),
+                 "SLACK_MCP_LOG_LEVEL": keep.get("SLACK_MCP_LOG_LEVEL", "info")})
+    os.makedirs(os.path.dirname(ENV), exist_ok=True)
+    with open(ENV, "w") as f:
+        f.write("# Slack MCP server (xoxc/xoxd session tokens from the Slack desktop app)\n")
+        for k, v in keep.items():
+            f.write(f"{k}={v}\n")
+    os.chmod(ENV, 0o600)
+    with open(CRED, "w") as f:
+        json.dump({"teams": teams, "d_cookie": cookie,
+                   "extracted": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f, indent=1)
+    os.chmod(CRED, 0o600)
+
+
+def main():
+    keep_running = "--keep-running" in sys.argv
+    rc = 0
+    try:
+        log("stopping Slack")
+        if not slack_stop():
+            log("WARN: Slack still running; profile copy may be inconsistent")
+        copy_profile()
+        log("starting probe instance on copied profile")
+        slack_start(f"--user-data-dir={PROBE}", f"--remote-debugging-port={PORT}")
+        if not wait_cdp():
+            raise RuntimeError("CDP port never opened")
+        log("CDP up, waiting for the client to boot")
+        time.sleep(10)
+        teams, cookie = extract()
+        name = list(teams.values())[0].get("name")
+        a = api_check(list(teams.values())[0]["token"], cookie)
+        log(f"team={name} auth.ok={a.get('ok')} user={a.get('user')}")
+        if not a.get("ok"):
+            raise RuntimeError(f"Slack rejected the tokens: {a.get('error')}")
+        write_env(teams, cookie)
+        log(f"updated {ENV}")
+    except Exception as e:
+        log(f"FAIL: {e}")
+        rc = 1
+    finally:
+        subprocess.run(["flatpak", "kill", APP], check=False)
+        time.sleep(3)
+        shutil.rmtree(PROBE_DIR, ignore_errors=True)
+        log("cleaned probe profile (it holds a session cookie)")
+        if not keep_running:
+            log("relaunching Slack normally")
+            slack_start()
+        if rc == 0:
+            log("restarting slack-mcp.service")
+            subprocess.run(["systemctl", "--user", "restart", "slack-mcp.service"], check=False)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
