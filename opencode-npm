@@ -1,0 +1,21 @@
+#!/bin/sh
+# OpenCode V2, primary setup: default dirs (~/.config/opencode, ~/.local/share/opencode).
+# V1 lives in the frozen legacy sandbox behind ~/bin/opencode1.
+set -eu
+# An inherited stale GEMINI_API_KEY would be used as the Google API key and bypass the
+# gemini-auth OAuth flat rate, so keep it out of the service environment.
+unset GEMINI_API_KEY
+export OPENCODE_DISABLE_AUTOUPDATE=1
+# context-mode replaces tool output above 4 KB by default, which truncated
+# 6-9 KB delegated answers before the relay could return them.
+export CTX_REPLACE_TRIGGER_BYTES="${CTX_REPLACE_TRIGGER_BYTES:-16384}"
+# ~/.npmrc sets ignore-scripts=true, so an update can leave npm's stub launcher behind: a shell
+# script, while the real binary never starts with a shebang. Repair before exec, never after.
+bin="$HOME/.local/opencode2/bin/opencode2"
+if [ "$(head -c 2 "$bin" 2>/dev/null)" = '#!' ]; then
+    echo "opencode: the npm postinstall did not run, repairing" >&2
+    fixer="$(dirname "$0")/opencode-fix-postinstall"
+    [ -x "$fixer" ] || fixer=opencode-fix-postinstall
+    "$fixer" >&2 || exit 1
+fi
+exec "$bin" "$@"
