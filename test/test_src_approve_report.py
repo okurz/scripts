@@ -1,6 +1,7 @@
 """Tests for src-approve-report: the digest window, first-seen escalation age and the timer state."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -83,8 +84,10 @@ def test_timer_state_tolerates_a_timer_that_systemd_does_not_know(sut, fake_subp
     assert sut.timer_state() == "timer: next unknown, last never"
 
 
-def test_cli_reviews_the_named_digest(sut, fake_subprocess, tmp_path):
+def test_cli_reviews_the_named_digest(sut, fake_subprocess, tmp_path, monkeypatch):
     answer_timer(fake_subprocess)
+    clock = SimpleNamespace(now=lambda **_: NOW, fromisoformat=datetime.fromisoformat)
+    monkeypatch.setattr(sut, "datetime", clock)
     digest = tmp_path / "digest.md"
     digest.write_text(DIGEST, encoding="utf-8")
 
