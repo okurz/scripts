@@ -17,7 +17,7 @@ PY_SCRIPTS ?= gh-pr-triage gitea-review-cleanup github-all-prs mac-to-ipv6 obs-p
 	osc-sync-deps osc-sync-leap redmine-fetcher review-bot-cleanup src-review \
 	src-approve-report \
 	suse-qa-sle-etherpad-status git-plans-dir git-worktree-audit pi-review-bwrap review-quality \
-	unison-gen-ignores pr-reply-check
+	unison-gen-ignores pr-reply-check slack-mcp-refresh slack-post-file
 PY_ALL = $(PY_FILES) $(PY_SCRIPTS)
 
 SHELL_SCRIPTS ?= 059-dispatch 059-gate 059-memguard 059-status \

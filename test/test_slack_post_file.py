@@ -38,14 +38,14 @@ def sut(load_script):
 def test_load_tokens_reads_the_env_file(sut, tmp_path):
     env = tmp_path / "env"
     env.write_text("\n# comment\nNOEQUALS\nSLACK_MCP_XOXC_TOKEN=token-c\nSLACK_MCP_XOXD_TOKEN=cookie-d\n")
-    sut.ENV = str(env)
+    sut.ENV = env
     assert sut.load_tokens() == ("token-c", "cookie-d")
 
 
 def test_load_tokens_exits_when_a_token_is_missing(sut, tmp_path):
     env = tmp_path / "env"
     env.write_text("SLACK_MCP_XOXC_TOKEN=only\n")
-    sut.ENV = str(env)
+    sut.ENV = env
     with pytest.raises(SystemExit, match="tokens missing"):
         sut.load_tokens()
 
@@ -63,7 +63,7 @@ def test_api_sends_form_params_and_auth_headers(sut, mocker):
 
 def test_api_sends_explicit_raw_data(sut, mocker):
     urlopen = mocker.patch.object(sut.urllib.request, "urlopen", return_value=io.BytesIO(b'{"ok": true}'))
-    sut.Slack("token", "cookie").api("upload", data=b"raw-data")
+    sut.Slack("token", "cookie").api("upload", b"raw-data")
     assert urlopen.call_args.args[0].data == b"raw-data"
 
 
@@ -109,18 +109,18 @@ def test_paginate_follows_the_next_cursor(sut, mocker):
 def test_users_cache_finds_a_cache_file(sut, tmp_path):
     (tmp_path / "123_users_cache.json").write_text("[]")
     (tmp_path / "other.json").write_text("[]")
-    sut.USER_CACHE = str(tmp_path)
+    sut.USER_CACHE = tmp_path
     assert sut._users_cache() == "123_users_cache.json"
 
 
 def test_users_cache_returns_none_without_a_matching_file(sut, tmp_path):
     (tmp_path / "other.json").write_text("[]")
-    sut.USER_CACHE = str(tmp_path)
+    sut.USER_CACHE = tmp_path
     assert sut._users_cache() is None
 
 
 def test_users_cache_returns_none_when_the_directory_is_missing(sut, tmp_path):
-    sut.USER_CACHE = str(tmp_path / "missing")
+    sut.USER_CACHE = tmp_path / "missing"
     assert sut._users_cache() is None
 
 
@@ -134,7 +134,7 @@ def test_resolve_channel_resolves_a_user_from_the_cache(sut, mocker, tmp_path):
         {"id": "U2", "name": "other", "profile": {"display_name": "Other"}},
     ]
     (tmp_path / "123_users_cache.json").write_text(json.dumps(users))
-    sut.USER_CACHE = str(tmp_path)
+    sut.USER_CACHE = tmp_path
     slack = sut.Slack("token", "cookie")
     api = mocker.patch.object(slack, "api", return_value={"channel": {"id": "D1"}})
     assert slack.resolve_channel("@someuser") == "D1"
@@ -142,8 +142,8 @@ def test_resolve_channel_resolves_a_user_from_the_cache(sut, mocker, tmp_path):
 
 
 def test_resolve_channel_falls_back_to_the_users_api(sut, mocker, tmp_path):
-    (tmp_path / "123_users_cache.json").write_text(json.dumps([{"id": "U0", "name": "nobody"}]))
-    sut.USER_CACHE = str(tmp_path)
+    (tmp_path / "123_users_cache.json").write_text("[]")
+    sut.USER_CACHE = tmp_path
     slack = sut.Slack("token", "cookie")
 
     def api(method: str, **_kwargs: object) -> dict[str, object]:
@@ -157,7 +157,7 @@ def test_resolve_channel_falls_back_to_the_users_api(sut, mocker, tmp_path):
 
 
 def test_resolve_channel_exits_when_no_user_matches(sut, mocker, tmp_path):
-    sut.USER_CACHE = str(tmp_path / "missing")
+    sut.USER_CACHE = tmp_path / "missing"
     slack = sut.Slack("token", "cookie")
     mocker.patch.object(slack, "api", return_value={"members": [{"id": "U1", "name": "someone"}]})
     with pytest.raises(SystemExit, match="no user matches"):

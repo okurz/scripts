@@ -13,33 +13,51 @@ the tokens. On invalid_auth run ~/bin/slack-mcp-refresh first.
 Examples:
   slack-post-file @someuser ~/shot.png --comment "screenshot"
   slack-post-file --comment "demo" D0123456789 clip.mp4
+
 """
-import argparse, json, os, re, sys, urllib.parse, urllib.request
 
-ENV = os.path.expanduser("~/.config/slack-mcp/env")
-USER_CACHE = os.path.expanduser("~/.cache/slack-mcp-server")
+import argparse
+import json
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import Any
+
+ENV = Path("~/.config/slack-mcp/env").expanduser()
+USER_CACHE = Path("~/.cache/slack-mcp-server").expanduser()
 ID_RE = re.compile(r"^[CDG][A-Z0-9]{6,}$")
+HTTP_OK = 200
 
 
-def load_tokens():
-    env = {}
-    with open(ENV) as f:
-        for line in f:
-            line = line.strip()
+def load_tokens() -> tuple[str, str]:
+    """Read the Slack session token and cookie from the private env file."""
+    env: dict[str, str] = {}
+    with ENV.open(encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
             if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                env[k] = v
+                key, value = line.split("=", 1)
+                env[key] = value
     try:
         return env["SLACK_MCP_XOXC_TOKEN"], env["SLACK_MCP_XOXD_TOKEN"]
     except KeyError:
-        sys.exit("slack-post-file: tokens missing from %s (run ~/bin/slack-mcp-refresh)" % ENV)
+        sys.exit(f"slack-post-file: tokens missing from {ENV} (run ~/bin/slack-mcp-refresh)")
 
 
 class Slack:
-    def __init__(self, tok, cookie):
-        self.tok, self.cookie = tok, cookie
+    """Slack Web API client using the desktop app session token and cookie."""
 
-    def api(self, method, data=None, **params):
+    def __init__(self, tok: str, cookie: str) -> None:
+        """Store the session token and `d` cookie."""
+        self.tok = tok
+        self.cookie = cookie
+
+    def api(self, method: str, data: bytes | None = None, /, **params: str) -> dict[str, Any]:
+        """Call one Slack API method and exit on an API error."""
         body = urllib.parse.urlencode(params).encode() if params else data
         req = urllib.request.Request(
             "https://slack.com/api/" + method,
@@ -58,10 +76,11 @@ class Slack:
             err = r.get("error", "unknown_error")
             if err == "invalid_auth":
                 sys.exit("slack-post-file: Slack invalid_auth — run ~/bin/slack-mcp-refresh")
-            sys.exit("slack-post-file: %s failed: %s" % (method, err))
+            sys.exit(f"slack-post-file: {method} failed: {err}")
         return r
 
-    def paginate(self, method, key, **params):
+    def paginate(self, method: str, key: str, **params: str) -> Iterator[dict[str, Any]]:
+        """Yield every page item for one cursor-paginated Slack method."""
         cursor = ""
         while True:
             p = dict(params)
@@ -73,55 +92,76 @@ class Slack:
             if not cursor:
                 return
 
-    def resolve_channel(self, arg):
+    def _resolve_user(self, arg: str) -> str:
+        name = arg[1:].lower()
+        uid = self._cached_user_id(name)
+        if uid is None:
+            uid = _find_user(self.paginate("users.list", "members", limit="1000"), name)
+        if uid is None:
+            sys.exit(f"slack-post-file: no user matches @{arg[1:]}")
+        return self.api("conversations.open", users=uid)["channel"]["id"]
+
+    @staticmethod
+    def _cached_user_id(name: str) -> str | None:
+        fn = _users_cache()
+        if not fn:
+            return None
+        users = json.loads((USER_CACHE / fn).read_text(encoding="utf-8"))
+        if users:
+            return _find_user(users, name)
+        return None
+
+    def _resolve_channel_name(self, arg: str) -> str:
+        name = arg[1:].lower()
+        for candidate in self.paginate(
+            "conversations.list",
+            "channels",
+            types="public_channel,private_channel",
+            limit="1000",
+        ):
+            if candidate.get("name", "").lower() == name:
+                return str(candidate["id"])
+        sys.exit(f"slack-post-file: no channel matches {arg}")
+
+    def resolve_channel(self, arg: str) -> str:
+        """Resolve a channel id, #channel name or @user mention to a channel id."""
         if ID_RE.match(arg):
             return arg
         if arg.startswith("@"):
-            name = arg[1:].lower()
-            uid = None
-            fn = _users_cache()
-            users = json.load(open(os.path.join(USER_CACHE, fn))) if fn else None
-            if users:
-                for u in users:
-                    prof = u.get("profile") or {}
-                    names = {str(u.get(k, "")).lower() for k in ("name", "real_name")} | {
-                        str(prof.get(k, "")).lower() for k in ("display_name", "real_name")
-                    }
-                    if name in names:
-                        uid = u.get("id")
-                        break
-            if not uid:
-                for u in self.paginate("users.list", "members", limit="1000"):
-                    prof = u.get("profile") or {}
-                    names = {str(u.get(k, "")).lower() for k in ("name", "real_name")} | {
-                        str(prof.get(k, "")).lower() for k in ("display_name", "real_name")
-                    }
-                    if name in names:
-                        uid = u.get("id")
-                        break
-            if not uid:
-                sys.exit("slack-post-file: no user matches @%s" % arg[1:])
-            return self.api("conversations.open", users=uid)["channel"]["id"]
+            return self._resolve_user(arg)
         if arg.startswith("#"):
-            name = arg[1:].lower()
-            for c in self.paginate("conversations.list", "channels", types="public_channel,private_channel", limit="1000"):
-                if c.get("name", "").lower() == name:
-                    return c["id"]
-            sys.exit("slack-post-file: no channel matches %s" % arg)
-        sys.exit("slack-post-file: channel %r is neither an ID, #channel nor @user" % arg)
+            return self._resolve_channel_name(arg)
+        sys.exit(f"slack-post-file: channel {arg!r} is neither an ID, #channel nor @user")
 
 
-def _users_cache():
-    try:
-        for fn in os.listdir(USER_CACHE):
-            if fn.endswith("_users_cache.json"):
-                return fn
-    except OSError:
-        pass
+def _user_names(user: dict[str, Any]) -> set[str]:
+    profile = user.get("profile") or {}
+    return {str(user.get(k, "")).lower() for k in ("name", "real_name")} | {
+        str(profile.get(k, "")).lower() for k in ("display_name", "real_name")
+    }
+
+
+def _find_user(users: Iterable[dict[str, Any]], name: str) -> str | None:
+    for user in users:
+        if name in _user_names(user):
+            uid = user.get("id")
+            return str(uid) if uid else None
     return None
 
 
-def main():
+def _users_cache() -> str | None:
+    """Return the first cached users file name, or None when unavailable."""
+    try:
+        for entry in USER_CACHE.iterdir():
+            if entry.name.endswith("_users_cache.json"):
+                return entry.name
+    except OSError:
+        return None
+    return None
+
+
+def main() -> None:
+    """Parse arguments, resolve the channel and upload every requested file."""
     ap = argparse.ArgumentParser(description="Post files to Slack as the user")
     ap.add_argument("--comment", "-c", default="", help="initial_comment on the message")
     ap.add_argument("--thread-ts", help="reply in thread")
@@ -133,22 +173,24 @@ def main():
     channel = s.resolve_channel(a.channel)
 
     files_json = []
-    for path in a.files:
-        if not os.path.isfile(path):
-            sys.exit("slack-post-file: not a file: %s" % path)
-        size = os.path.getsize(path)
+    for raw_path in a.files:
+        path = Path(raw_path)
+        if not path.is_file():
+            sys.exit(f"slack-post-file: not a file: {path}")
+        size = path.stat().st_size
         if size == 0:
-            sys.exit("slack-post-file: empty file: %s" % path)
-        meta = s.api("files.getUploadURLExternal", filename=os.path.basename(path), length=str(size))
-        with open(path, "rb") as f:
-            data = f.read()
+            sys.exit(f"slack-post-file: empty file: {path}")
+        meta = s.api("files.getUploadURLExternal", filename=path.name, length=str(size))
         req = urllib.request.Request(
-            meta["upload_url"], data=data, headers={"Content-Type": "application/octet-stream"}, method="POST"
+            meta["upload_url"],
+            data=path.read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+            method="POST",
         )
         with urllib.request.urlopen(req) as resp:
-            if resp.status != 200:
-                sys.exit("slack-post-file: upload of %s failed with HTTP %s" % (path, resp.status))
-        files_json.append({"id": meta["file_id"], "title": os.path.basename(path)})
+            if resp.status != HTTP_OK:
+                sys.exit(f"slack-post-file: upload of {path} failed with HTTP {resp.status}")
+        files_json.append({"id": meta["file_id"], "title": path.name})
 
     params = {"files": json.dumps(files_json), "channel_id": channel}
     if a.comment:
@@ -157,7 +199,7 @@ def main():
         params["thread_ts"] = a.thread_ts
     res = s.api("files.completeUploadExternal", **params)
     for f in res.get("files", []):
-        print("%s  %s" % (f.get("id"), f.get("permalink") or f.get("title") or f.get("name")))
+        sys.stdout.write(f"{f.get('id')}  {f.get('permalink') or f.get('title') or f.get('name')}\n")
 
 
 if __name__ == "__main__":

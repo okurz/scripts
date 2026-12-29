@@ -213,6 +213,8 @@ max-complexity = 9
 "git-worktree-audit" = ["T201"]
 "git-plans-dir" = ["T201"]
 "unison-gen-ignores" = ["T201"]
+"slack-mcp-refresh" = ["S310"]  # CDP is fixed to 127.0.0.1 and Slack API/upload URLs
+"slack-post-file" = ["S310"]  # upload URL and Slack API come from the authenticated session
 "test/coverage_scope.py" = ["T201"]
 
 [tool.ruff.format]

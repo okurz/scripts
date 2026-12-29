@@ -3,7 +3,6 @@
 import asyncio
 import io
 import json
-import pathlib
 import sys
 from types import SimpleNamespace
 from typing import Self
@@ -52,7 +51,7 @@ def test_slack_alive_checks_the_flatpak_process(sut, mocker):
     )
     assert sut.slack_alive() is True
     assert sut.slack_alive() is False
-    run.assert_called_with(["pgrep", "-f", "/app/extra/slack"], capture_output=True)
+    run.assert_called_with(["pgrep", "-f", "/app/extra/slack"], capture_output=True, check=False)
 
 
 def test_slack_stop_returns_once_the_process_is_gone(sut, mocker):
@@ -115,33 +114,31 @@ def test_cdp_sends_each_call_and_skips_unrelated_messages(sut, mocker):
 
 
 def test_copy_profile_omits_runtime_caches_and_recreates_the_probe(sut, mocker, tmp_path):
-    sut.PROBE_DIR = str(tmp_path / "probe")
-    sut.PROBE = str(tmp_path / "probe" / "profile")
-    sut.PROFILE_SRC = str(tmp_path / "source")
+    sut.PROBE_DIR = tmp_path / "probe"
+    sut.PROBE = sut.PROBE_DIR / "profile"
+    sut.PROFILE_SRC = tmp_path / "source"
     rmtree = mocker.patch.object(sut.shutil, "rmtree")
-    makedirs = mocker.patch.object(sut.os, "makedirs")
     run = mocker.patch.object(sut.subprocess, "run")
     sut.copy_profile()
     rmtree.assert_not_called()
-    makedirs.assert_called_once_with(sut.PROBE, exist_ok=True)
+    assert sut.PROBE.is_dir()
     cmd = run.call_args.args[0]
     assert cmd[:2] == ["rsync", "-a"]
     assert "--exclude" in cmd
-    assert cmd[-2:] == [sut.PROFILE_SRC + "/", sut.PROBE + "/"]
+    assert cmd[-2:] == [str(sut.PROFILE_SRC) + "/", str(sut.PROBE) + "/"]
     assert run.call_args.kwargs == {"check": True}
 
 
 def test_copy_profile_removes_an_old_probe_directory(sut, mocker, tmp_path):
     probe = tmp_path / "probe"
     probe.mkdir()
-    sut.PROBE_DIR = str(probe)
-    sut.PROBE = str(probe / "profile")
-    sut.PROFILE_SRC = str(tmp_path / "source")
+    sut.PROBE_DIR = probe
+    sut.PROBE = probe / "profile"
+    sut.PROFILE_SRC = tmp_path / "source"
     rmtree = mocker.patch.object(sut.shutil, "rmtree")
-    mocker.patch.object(sut.os, "makedirs")
     mocker.patch.object(sut.subprocess, "run")
     sut.copy_profile()
-    rmtree.assert_called_once_with(sut.PROBE_DIR)
+    rmtree.assert_called_once_with(probe)
 
 
 def test_extract_reads_team_tokens_and_the_d_cookie(sut, mocker):
@@ -216,28 +213,28 @@ def test_api_check_reports_auth_status(sut, mocker):
 
 
 def test_write_env_writes_private_files_and_defaults(sut, mocker, tmp_path):
-    sut.ENV = str(tmp_path / "slack-mcp" / "env")
-    sut.CRED = str(tmp_path / "slack-mcp" / "credentials.json")
+    sut.ENV = tmp_path / "slack-mcp" / "env"
+    sut.CRED = tmp_path / "slack-mcp" / "credentials.json"
     mocker.patch.object(sut.time, "strftime", return_value="2026-12-29T12:00:00+0100")
     teams = {"T1": {"name": "team", "token": "token"}}
     sut.write_env(teams, "cookie")
-    env_lines = pathlib.Path(sut.ENV).read_text(encoding="utf-8").splitlines()
+    env_lines = sut.ENV.read_text(encoding="utf-8").splitlines()
     assert "SLACK_MCP_XOXC_TOKEN=token" in env_lines
     assert "SLACK_MCP_XOXD_TOKEN=cookie" in env_lines
     assert "SLACK_MCP_HOST=127.0.0.1" in env_lines
     assert "SLACK_MCP_PORT=13080" in env_lines
     assert "SLACK_MCP_LOG_LEVEL=info" in env_lines
-    assert oct(sut.os.stat(sut.ENV).st_mode & 0o777) == "0o600"
-    assert oct(sut.os.stat(sut.CRED).st_mode & 0o777) == "0o600"
-    cred = json.loads(pathlib.Path(sut.CRED).read_text(encoding="utf-8"))
+    assert oct(sut.ENV.stat().st_mode & 0o777) == "0o600"
+    assert oct(sut.CRED.stat().st_mode & 0o777) == "0o600"
+    cred = json.loads(sut.CRED.read_text(encoding="utf-8"))
     assert cred == {"teams": teams, "d_cookie": "cookie", "extracted": "2026-12-29T12:00:00+0100"}
 
 
 def test_write_env_preserves_existing_settings_and_ignores_non_settings(sut, tmp_path):
     env = tmp_path / "env"
     env.write_text("# keep\n\nNOEQUALS\nSLACK_MCP_HOST=0.0.0.0\nSLACK_MCP_XOXC_TOKEN=old\n")
-    sut.ENV = str(env)
-    sut.CRED = str(tmp_path / "credentials.json")
+    sut.ENV = env
+    sut.CRED = tmp_path / "credentials.json"
     sut.write_env({"T1": {"token": "new"}}, "cookie")
     lines = env.read_text().splitlines()
     assert "SLACK_MCP_HOST=0.0.0.0" in lines
