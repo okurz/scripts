@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Run migration gates. Deliberately NO systemd-run here: a --scope would move the run
+# into app.slice (the terminal's cgroup) and escape the worker unit's MemoryMax, which is
+# how dozens of isotovideo processes once OOMed the host. Running in place inherits the
+# caller's cgroup, so the unit-level cap applies. Set MIGRATION_MEMORY_MAX to override
+# the unit's own cap when invoking this outside a unit.
+set -euo pipefail
+root=${MIGRATION_ROOT:-$HOME/local/os-autoinst/os-autoinst}
+exec "$root/tools/migration-gates" "$@"

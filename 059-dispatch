@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Start one 059 work package as a detached transient user unit.
+#
+#  059-dispatch <package> <worktree> [prompt-file] [model]
+#
+# The unit survives the calling shell, keeps <worktree> as its working directory and
+# writes to $059_RUNS_DIR/<package>.log (default ~/local/059-runs). Read it back with
+# 059-status; stop it with `systemctl --user stop 059-<package>`.
+#
+# Retry = run this again with the same package: `opencode run --session ses059<package>`
+# continues the existing worker session. On a quota/429 failure, retry with the fallback
+# model (helmcode/deepseek-v4-flash) instead of the primary one.
+set -euo pipefail
+
+usage() {
+    echo "usage: 059-dispatch <package> <worktree> [prompt-file|-] [model]" >&2
+    exit 2
+}
+
+[[ $# -ge 2 ]] || usage
+package=$1
+worktree=$2
+prompt_source=${3:--}
+model=${4:-google/gemini-3-flash-preview}
+agent=${WORKER_AGENT:-build}
+# `opencode run --session` takes a session id that must start with "ses" and creates the
+# session when it does not exist yet, so the package name is mapped to a stable id and a
+# retry with the same package continues the same worker session.
+session=ses059$(printf '%s' "$package" | tr -cd 'A-Za-z0-9')
+
+[[ -d $worktree ]] || { echo "059-dispatch: no such worktree: $worktree" >&2; exit 1; }
+[[ $model != */* ]] && { echo "059-dispatch: model must be <provider>/<model>: $model" >&2; exit 1; }
+
+runs_dir=${MIGRATION_RUNS_DIR:-$HOME/local/059-runs}
+log=$runs_dir/$package.log
+unit=059-$package
+mkdir -p "$runs_dir"
+
+if systemctl --user cat "$unit.service" >/dev/null 2>&1; then
+    echo "059-dispatch: unit $unit already exists; stop it first:" >&2
+    echo "  systemctl --user stop $unit && systemctl --user reset-failed $unit" >&2
+    exit 1
+fi
+
+if [[ $prompt_source == - ]]; then
+    prompt=$(cat)
+else
+    prompt=$(cat "$prompt_source")
+fi
+[[ -n $prompt ]] || { echo "059-dispatch: empty prompt" >&2; exit 1; }
+
+{
+    echo "=== $(date -Is) package=$package model=$model session=$session worktree=$worktree"
+} >>"$log"
+
+systemd-run --user --unit="$unit" --collect \
+    -p WorkingDirectory="$worktree" \
+    -p MemoryHigh="${MIGRATION_MEMORY_HIGH:-6G}" \
+    -p MemoryMax="${MIGRATION_MEMORY_MAX:-8G}" \
+    -p TasksMax="${MIGRATION_TASKS_MAX:-1024}" \
+    -p StandardOutput=append:"$log" \
+    -p StandardError=append:"$log" \
+    -- opencode run --session "$session" --title "059 $package" --agent "$agent" --auto --format json \
+    --model "$model" "$prompt"
+
+echo "059-dispatch: $unit started, log: $log"

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Report the state of every 059 work package: unit state, exit code, branch, last commit,
+# gate log tail and CI runs for the branch when it is pushed.
+#
+#  059-status [package...]
+#
+# Without arguments it reports every 059-*.service the user manager knows.
+set -uo pipefail
+
+runs_dir=${MIGRATION_RUNS_DIR:-$HOME/local/059-runs}
+worktrees_dir=${MIGRATION_WORKTREES_DIR:-$HOME/local/worktrees}
+
+units=("$@")
+if [[ ${#units[@]} -eq 0 ]]; then
+    mapfile -t units < <(systemctl --user list-units --all --no-legend '059-*.service' |
+        awk '{print $1}' | sed -e 's/^059-//' -e 's/\.service$//')
+fi
+[[ ${#units[@]} -gt 0 ]] || { echo "059-status: no 059 units"; exit 0; }
+
+printf '%-10s %-10s %-14s %-4s %-22s %s\n' PACKAGE STATE RESULT EXIT BRANCH LAST-COMMIT
+for package in "${units[@]}"; do
+    unit=059-$package.service
+    if systemctl --user cat "$unit" >/dev/null 2>&1; then
+        state=$(systemctl --user show "$unit" -p ActiveState --value)
+        result=$(systemctl --user show "$unit" -p Result --value)
+        status=$(systemctl --user show "$unit" -p ExecMainStatus --value)
+    else
+        state=-; result=-; status=-
+    fi
+    worktree=$worktrees_dir/os-autoinst-$package
+    branch=-; commit=-
+    if git -C "$worktree" rev-parse --git-dir >/dev/null 2>&1; then
+        branch=$(git -C "$worktree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)
+        commit=$(git -C "$worktree" log --oneline -1 2>/dev/null | cut -c1-40 || echo -)
+    fi
+    printf '%-10s %-10s %-14s %-4s %-22s %s\n' \
+        "$package" "$state" "$result" "$status" "$branch" "${commit:--}"
+done
+
+for package in "${units[@]}"; do
+    gate=$worktrees_dir/os-autoinst-$package/local/059-gates
+    log=$runs_dir/$package.log
+    echo
+    echo "--- $package"
+    [[ -d $gate ]] && { echo "gates:"; find "$gate" -maxdepth 1 -type f -printf "  %f\n" | sort; } ||
+        echo "gates: none yet (expected local/059-gates/ in $worktrees_dir/os-autoinst-$package)"
+    if [[ -f $log ]]; then
+        # opencode --format json writes one huge object per line, so a raw tail is unreadable;
+        # reduce it to the last few events plus the accumulated cost.
+        echo "log tail ($log):"
+        if command -v jq >/dev/null 2>&1; then
+            tail -c 400000 "$log" | jq -rR 'fromjson? |
+                if .type == "text" then "  text: " + (.part.text | gsub("\n"; " ") | .[0:120])
+                elif .type == "tool_use" then "  tool: " + (.part.tool // "?") + " " + ((.part.state.input // {}) | tostring | .[0:90])
+                elif .type == "retry" then "  retry " + ((.attempt // 0) | tostring) + ": " + ((.error.message // "") | .[0:80])
+                elif .type == "step_finish" then "  step: " + (.part.reason // "?") + " cost=" + ((.part.cost // 0) | tostring)
+                else empty end' 2>/dev/null | tail -n 6
+            printf '  total cost: %s\n' "$(tail -c 400000 "$log" | jq -rR 'fromjson? | select(.type == "step_finish") | .part.cost // 0' 2>/dev/null |
+                awk '{s += $1} END {printf "%.4f", s}')"
+        else
+            tail -n 3 "$log" | cut -c1-200 | sed 's/^/  /'
+        fi
+    else
+        echo "log: none ($log)"
+    fi
+    if git -C "$worktrees_dir/os-autoinst-$package" rev-parse --git-dir >/dev/null 2>&1; then
+        branch=$(git -C "$worktrees_dir/os-autoinst-$package" rev-parse --abbrev-ref HEAD 2>/dev/null)
+        if git -C "$worktrees_dir/os-autoinst-$package" rev-parse --verify --quiet "okurz/$branch" >/dev/null; then
+            echo "ci: gh run list --branch $branch --limit 3"
+        fi
+        echo "dirty: $(git -C "$worktrees_dir/os-autoinst-$package" status --porcelain | wc -l) file(s)"
+    fi
+done

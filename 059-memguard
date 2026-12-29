@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Keep runaway test trees from OOMing the host. Kills the oldest isotovideo trees when the
+# count or their total RSS crosses a threshold. Only touches isotovideo test trees, never
+# the desktop or the worker units themselves.
+set -uo pipefail
+log=$HOME/local/059-runs/memguard.log
+max_count=${MAX_ISO:-24}
+max_gib=${MAX_ISO_GIB:-20}
+mkdir -p "$(dirname "$log")"
+now=$(date -Is)
+mapfile -t rows < <(ps -eo pid,etime,rss,args | awk '/[i]sotovideo --workdir/ {print $1,$2,$3}')
+count=${#rows[@]}
+gib=0
+for r in "${rows[@]}"; do gib=$(( gib + ${r##* } )); done
+gib=$(( gib / 1024 / 1024 ))
+if (( count > max_count || gib > max_gib )); then
+    echo "$now guard trip: count=$count rss=${gib}GiB" >>"$log"
+    # kill the oldest trees (largest etime first)
+    ps -eo pid,etime,args | awk '/[i]sotovideo --workdir/ {print $2,$1}' | sort -r | head -3 | while read -r _ pid; do
+        echo "$now killing tree at pid $pid" >>"$log"
+        pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+    done
+else
+    echo "$now ok count=$count rss=${gib}GiB" >>"$log"
+fi
+tail -n 200 "$log" > "$log.tmp" && mv "$log.tmp" "$log"

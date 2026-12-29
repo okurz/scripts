@@ -20,7 +20,8 @@ PY_SCRIPTS ?= gh-pr-triage gitea-review-cleanup github-all-prs mac-to-ipv6 obs-p
 	unison-gen-ignores pr-reply-check
 PY_ALL = $(PY_FILES) $(PY_SCRIPTS)
 
-SHELL_SCRIPTS ?= container-sle-internal-repos fate-to-jira find_duplicates gh-as-bot \
+SHELL_SCRIPTS ?= 059-dispatch 059-gate 059-memguard 059-status \
+	container-sle-internal-repos fate-to-jira find_duplicates gh-as-bot \
 	git-delete-no-content-branches git-hijack-commit git-hooks/post-checkout git-pr-last \
 	git-push-review-and-submit-rebased git-rebase-all-branches git-request-mail git-review \
 	git-review-branch git-stack-list git-upstream-base glab-as-bot hca hosts-yaml-to-aaaa \
