@@ -8,4 +8,4 @@ count="$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
   printf '%s\n' "$out"
   printf '\nReview changelogs, update the pins, then verify with:\n  opencode reload\n  opencode plugin list\n  opencode debug agents\n  ctx_doctor\n'
 } | mutt -s "[opencode] $count plugin update(s) available" \
-    -e 'my_hdr From: opencode-plugins <okurz@suse.de>' okurz@suse.de
+    -e 'my_hdr From: opencode-plugins <opencode-plugins@linux-28d8.localdomain>' okurz@suse.de
