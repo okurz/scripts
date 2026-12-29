@@ -10,7 +10,7 @@ import pytest
 BWRAP = "/usr/bin/bwrap"
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 REPO = Path(__file__).resolve().parent.parent
-OPENCODE2 = Path.home() / ".local" / "opencode2" / "bin" / "opencode2"
+OPENCODE_BIN = Path("/usr/bin/opencode")
 
 
 def plain(output: str) -> str:
@@ -53,9 +53,9 @@ def test_the_confined_session_sees_the_secrets_directory(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not Path(BWRAP).exists(), reason="bwrap is required for the confinement test")
-@pytest.mark.skipif(not OPENCODE2.exists(), reason="the V2 opencode install is required")
+@pytest.mark.skipif(not OPENCODE_BIN.exists(), reason="the system opencode package is required")
 def test_the_confined_session_runs_the_installed_opencode():
-    """The primary opencode wrapper execs the V2 binary below ~/.local, which the tmpfs masks too."""
+    """The primary opencode wrapper execs the system V2 binary; the sandbox must run it."""
     result = subprocess.run(
         [str(REPO / "opencode-bwrap"), "--version"], capture_output=True, text=True, timeout=120, check=False
     )
