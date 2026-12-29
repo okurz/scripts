@@ -18,6 +18,16 @@ fi
 # The directory we are currently working in (absolute path)
 WORKSPACE=$(pwd -P)
 
+# Runtime sockets are best-effort: a namespace that cannot access the runtime
+# directory must not break the whole sandbox, so bind only what is reachable.
+RUNTIME_BINDS=()
+for name in gnupg bus; do
+    runtime_dir="/run/user/$(id -u)/$name"
+    if [ -d "$runtime_dir" ]; then
+        RUNTIME_BINDS+=(--bind-try "$runtime_dir" "$runtime_dir")
+    fi
+done
+
 # Execute bubblewrap sandbox
 exec bwrap \
     --ro-bind / / \
@@ -42,8 +52,7 @@ exec bwrap \
     --ro-bind-try "$USER_HOME/.suse_gemini_cloud_project_id" "$USER_HOME/.suse_gemini_cloud_project_id" \
     --ro-bind-try "$USER_HOME/.config/gcloud" "$USER_HOME/.config/gcloud" \
     --ro-bind-try "$USER_HOME/.gnupg" "$USER_HOME/.gnupg" \
-    --bind-try "/run/user/$(id -u)/gnupg" "/run/user/$(id -u)/gnupg" \
-    --bind-try "/run/user/$(id -u)/bus" "/run/user/$(id -u)/bus" \
+    "${RUNTIME_BINDS[@]}" \
     --setenv DBUS_SESSION_BUS_ADDRESS "unix:path=/run/user/$(id -u)/bus" \
     --setenv FORCE_COLOR 3 \
     --setenv CLICOLOR_FORCE 1 \
